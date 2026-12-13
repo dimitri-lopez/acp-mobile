@@ -1,0 +1,22 @@
+{
+  "name": "ACP Mobile — Agents",
+  "short_name": "Agents",
+  "description": "Phone client for agent-shell / ACP sessions",
+  "id": "./",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#2E3440",
+  "theme_color": "#2E3440",
+  "icons": [
+    { "src": "static/icons/icon.svg", "sizes": "any", "type": "image/svg+xml" },
+    { "src": "static/icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "static/icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "static/icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Capture", "short_name": "Capture", "url": "./?capture=1" },
+    { "name": "Reports", "short_name": "Reports", "url": "./?view=reports" }
+  ]
+}

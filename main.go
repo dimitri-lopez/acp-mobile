@@ -6,7 +6,6 @@ import (
 	"crypto/rand"
 	"crypto/subtle"
 	_ "embed"
-	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -28,22 +27,34 @@ import (
 	"golang.org/x/net/websocket"
 )
 
-//go:embed index.html
-var indexHTML []byte
-
 var validBufferName = regexp.MustCompile(`^[\w\s.\-@<>/()]+$`)
 
 // --- Configuration ---
 
 type config struct {
 	ExtraPath []string `json:"extraPath"`
+	// CaptureKey selects the org-capture template whose target receives
+	// /api/capture entries (default "\t", the Inbox template).
+	CaptureKey string `json:"captureKey"`
+	// ReportRoots lists directories scanned for .org reports
+	// (default: ~/src/agent-memory/vps/retros and ~/.hermes/cache/scratch).
+	ReportRoots []reportRoot `json:"reportRoots"`
 }
 
 var appConfig config
 
-func configPath() string {
+// stateDir holds the authkey, link and config. ACP_MOBILE_STATE_DIR
+// overrides the default ~/.acp-mobile (e.g. for a second test instance).
+func stateDir() string {
+	if d := os.Getenv("ACP_MOBILE_STATE_DIR"); d != "" {
+		return d
+	}
 	home, _ := os.UserHomeDir()
-	return filepath.Join(home, ".acp-mobile", "config.json")
+	return filepath.Join(home, ".acp-mobile")
+}
+
+func configPath() string {
+	return filepath.Join(stateDir(), "config.json")
 }
 
 func loadConfig() config {
@@ -112,8 +123,7 @@ func tailscaleSelf() (tailscaleInfo, error) {
 }
 
 func authKeyPath() string {
-	home, _ := os.UserHomeDir()
-	return filepath.Join(home, ".acp-mobile", "authkey")
+	return filepath.Join(stateDir(), "authkey")
 }
 
 func loadOrCreateAuthKey() string {
@@ -191,25 +201,7 @@ func main() {
 
 	mux := http.NewServeMux()
 
-	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/" {
-			http.NotFound(w, r)
-			return
-		}
-		// Generate per-request CSP nonce
-		nonceBytes := make([]byte, 16)
-		rand.Read(nonceBytes)
-		nonce := base64.StdEncoding.EncodeToString(nonceBytes)
-
-		w.Header().Set("X-Frame-Options", "DENY")
-		w.Header().Set("X-Content-Type-Options", "nosniff")
-		w.Header().Set("Referrer-Policy", "strict-origin-when-cross-origin")
-		w.Header().Set("Content-Security-Policy",
-			fmt.Sprintf("default-src 'self'; script-src 'nonce-%s'; style-src 'unsafe-inline'; frame-ancestors 'none'", nonce))
-		w.Header().Set("Cache-Control", "no-cache")
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		w.Write(bytes.Replace(indexHTML, []byte("__CSP_NONCE__"), []byte(nonce), 1))
-	})
+	registerWebRoutes(mux)
 
 	mux.Handle("/ws", &websocket.Server{
 		Handler: func(ws *websocket.Conn) {
@@ -253,6 +245,9 @@ func main() {
 	mux.HandleFunc("/api/sessions", handleSessions)
 	mux.HandleFunc("/api/spawn", handleSpawn)
 	mux.HandleFunc("/api/kill", handleKill)
+	mux.HandleFunc("/api/capture", handleCapture)
+	mux.HandleFunc("/api/reports", handleReports)
+	mux.HandleFunc("/api/org", handleOrg)
 	mux.HandleFunc("/files/list", handleFileList)
 	mux.HandleFunc("/files/read", handleFileRead)
 
@@ -300,18 +295,19 @@ func main() {
 				http.Error(w, "invalid authkey", http.StatusForbidden)
 				return
 			}
-			http.SetCookie(w, &http.Cookie{
-				Name:     "authkey",
-				Value:    authKey,
-				Path:     "/",
-				HttpOnly: true,
-				SameSite: http.SameSiteStrictMode,
-			})
+			http.SetCookie(w, authCookie(r, authKey))
 			// Redirect to strip authkey from URL
 			q := r.URL.Query()
 			q.Del("authkey")
 			r.URL.RawQuery = q.Encode()
 			http.Redirect(w, r, r.URL.String(), http.StatusFound)
+			return
+		}
+
+		// Public, non-sensitive PWA assets (the manifest and icons are
+		// fetched by the browser/installer without cookies).
+		if isPublicAsset(r.URL.Path) {
+			mux.ServeHTTP(w, r)
 			return
 		}
 
@@ -467,6 +463,11 @@ type sessionInfo struct {
 	Project      string `json:"project,omitempty"`
 	BufferName   string `json:"bufferName,omitempty"`
 	LastActivity int64  `json:"lastActivity"` // unix timestamp
+	// Derived from the replay (see summarizeReplay).
+	SessionTitle string `json:"sessionTitle,omitempty"`
+	State        string `json:"state,omitempty"` // "permission", "working", "idle"
+	LastUser     string `json:"lastUser,omitempty"`
+	LastAgent    string `json:"lastAgent,omitempty"`
 }
 
 func handleSessions(w http.ResponseWriter, r *http.Request) {
@@ -526,95 +527,6 @@ func handleSessions(w http.ResponseWriter, r *http.Request) {
 	json.NewEncoder(w).Encode(map[string]interface{}{"sessions": sessions})
 }
 
-func handleSpawn(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-		return
-	}
-
-	var req struct {
-		Cwd  string `json:"cwd"`
-		Name string `json:"name"`
-		Task string `json:"task"`
-	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		http.Error(w, "invalid request body", http.StatusBadRequest)
-		return
-	}
-	if req.Name == "" || req.Cwd == "" {
-		http.Error(w, "name and cwd are required", http.StatusBadRequest)
-		return
-	}
-
-	args := []string{req.Name, req.Cwd}
-	if req.Task != "" {
-		args = append(args, req.Task)
-	}
-
-	out, err := command("agent-shell-spawn", args...).CombinedOutput()
-	if err != nil {
-		log.Printf("spawn: %v: %s", err, out)
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusInternalServerError)
-		json.NewEncoder(w).Encode(map[string]string{"error": fmt.Sprintf("%v: %s", err, strings.TrimSpace(string(out)))})
-		return
-	}
-
-	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(map[string]bool{"ok": true})
-}
-
-func handleKill(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-		return
-	}
-
-	var req struct {
-		BufferName string `json:"bufferName"`
-	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		http.Error(w, "invalid request body", http.StatusBadRequest)
-		return
-	}
-	if req.BufferName == "" {
-		http.Error(w, "bufferName is required", http.StatusBadRequest)
-		return
-	}
-
-	// Validate buffer name: only allow characters that appear in agent-shell names
-	// (e.g. "Claude Code Agent @ myproject<2>")
-	if !validBufferName.MatchString(req.BufferName) {
-		http.Error(w, "invalid buffer name", http.StatusBadRequest)
-		return
-	}
-
-	// Escape for elisp string
-	escaped := strings.ReplaceAll(req.BufferName, `\`, `\\`)
-	escaped = strings.ReplaceAll(escaped, `"`, `\"`)
-	expr := fmt.Sprintf(`(meta-agent-shell-close-session "%s")`, escaped)
-
-	out, err := command("emacsclient", "--eval", expr).CombinedOutput()
-	if err != nil {
-		log.Printf("kill: %v: %s", err, out)
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusInternalServerError)
-		json.NewEncoder(w).Encode(map[string]string{"error": fmt.Sprintf("%v: %s", err, strings.TrimSpace(string(out)))})
-		return
-	}
-
-	result := strings.TrimSpace(string(out))
-	if result == "nil" {
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusNotFound)
-		json.NewEncoder(w).Encode(map[string]string{"error": "session not found or already closed"})
-		return
-	}
-
-	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(map[string]bool{"ok": true})
-}
-
 func probeSocket(sockPath string, pid int) sessionInfo {
 	info := sessionInfo{Pid: pid}
 
@@ -628,95 +540,218 @@ func probeSocket(sockPath string, pid int) sessionInfo {
 		return info
 	}
 	defer conn.Close()
-	conn.SetDeadline(time.Now().Add(500 * time.Millisecond))
 
-	// Read raw bytes instead of scanning lines — much faster for large replays.
-	// We only need the first ~2 response messages (initialize + session/new).
-	buf := make([]byte, 64*1024)
+	// Read the whole replay burst: it ends when the socket goes idle.
+	// The overall deadline bounds very long histories.
+	overall := time.Now().Add(1500 * time.Millisecond)
+	var lines [][]byte
 	var data []byte
-	gotSessionID := false
-	gotTitle := false
-
+	buf := make([]byte, 256*1024)
 	for {
+		idle := time.Now().Add(200 * time.Millisecond)
+		if idle.After(overall) {
+			idle = overall
+		}
+		conn.SetReadDeadline(idle)
 		n, err := conn.Read(buf)
 		if n > 0 {
 			data = append(data, buf[:n]...)
-			// Parse complete lines we have so far
 			for {
 				nl := bytes.IndexByte(data, '\n')
 				if nl < 0 {
 					break
 				}
-				line := data[:nl]
+				if nl > 0 {
+					lines = append(lines, append([]byte(nil), data[:nl]...))
+				}
 				data = data[nl+1:]
-
-				if len(line) == 0 {
-					continue
-				}
-
-				var msg struct {
-					Result json.RawMessage `json:"result"`
-					Method string          `json:"method"`
-					Params json.RawMessage `json:"params"`
-				}
-				if json.Unmarshal(line, &msg) != nil {
-					continue
-				}
-
-				// Check for acp-multiplex/meta notification
-				if msg.Method == "acp-multiplex/meta" && msg.Params != nil {
-					var meta struct {
-						Name string `json:"name"`
-					}
-					if json.Unmarshal(msg.Params, &meta) == nil && meta.Name != "" {
-						info.BufferName = meta.Name
-					}
-					continue
-				}
-
-				if msg.Result == nil {
-					continue
-				}
-
-				var res struct {
-					AgentInfo *struct {
-						Title string `json:"title"`
-						Name  string `json:"name"`
-					} `json:"agentInfo"`
-					SessionID string `json:"sessionId"`
-					Cwd       string `json:"cwd"`
-				}
-				if json.Unmarshal(msg.Result, &res) != nil {
-					continue
-				}
-
-				if res.AgentInfo != nil {
-					info.Title = res.AgentInfo.Title
-					if info.Title == "" {
-						info.Title = res.AgentInfo.Name
-					}
-					gotTitle = true
-				}
-				if res.SessionID != "" {
-					info.SessionID = res.SessionID
-					gotSessionID = true
-				}
-				if res.Cwd != "" {
-					info.Cwd = res.Cwd
-					info.Project = filepath.Base(info.Cwd)
-				}
-
-				if gotSessionID && gotTitle && info.BufferName != "" {
-					return info
-				}
 			}
 		}
-		if err != nil {
+		if err != nil || time.Now().After(overall) {
 			break
 		}
 	}
-
+	summarizeReplay(&info, lines)
+	if info.Cwd == "" && info.BufferName != "" {
+		if cwd := emacsBufferCwd(pid, info.BufferName); cwd != "" {
+			info.Cwd = cwd
+			info.Project = filepath.Base(cwd)
+		}
+	}
 	return info
+}
+
+// cwdCache remembers session working directories by pid. On hosts where
+// /proc/<pid>/cwd is unreadable, the cwd comes from the agent-shell
+// buffer's default-directory in Emacs.
+var (
+	cwdCacheMu sync.Mutex
+	cwdCache   = map[int]string{}
+)
+
+func cachedCwd(pid int) string {
+	cwdCacheMu.Lock()
+	defer cwdCacheMu.Unlock()
+	return cwdCache[pid]
+}
+
+func emacsBufferCwd(pid int, bufferName string) string {
+	if c := cachedCwd(pid); c != "" {
+		return c
+	}
+	if !validBufferName.MatchString(bufferName) {
+		return ""
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	expr := fmt.Sprintf(`(let ((b (get-buffer %s))) (and b (expand-file-name (buffer-local-value 'default-directory b))))`, elispString(bufferName))
+	out, err := runEmacs(ctx, expr)
+	if err != nil {
+		return ""
+	}
+	v := strings.TrimSpace(string(out))
+	if v == "nil" || !strings.HasPrefix(v, `"`) {
+		return ""
+	}
+	v = strings.TrimSuffix(strings.Trim(v, `"`), "/")
+	if !filepath.IsAbs(v) {
+		return ""
+	}
+	cwdCacheMu.Lock()
+	cwdCache[pid] = v
+	cwdCacheMu.Unlock()
+	return v
+}
+
+// summarizeReplay derives dashboard facts from a session's replay: names,
+// whether the agent is mid-turn, whether a permission request is waiting
+// on the user, and short previews of the last exchange.
+func summarizeReplay(info *sessionInfo, lines [][]byte) {
+	busy := false
+	pendingPerm := false
+	var agentText strings.Builder
+	for _, line := range lines {
+		var msg struct {
+			ID     json.RawMessage `json:"id"`
+			Result json.RawMessage `json:"result"`
+			Method string          `json:"method"`
+			Params json.RawMessage `json:"params"`
+		}
+		if json.Unmarshal(line, &msg) != nil {
+			continue
+		}
+		if msg.Method != "session/request_permission" {
+			pendingPerm = false
+		}
+		switch {
+		case msg.Method == "acp-multiplex/meta":
+			var meta struct {
+				Name string `json:"name"`
+			}
+			if json.Unmarshal(msg.Params, &meta) == nil && meta.Name != "" {
+				info.BufferName = meta.Name
+			}
+		case msg.Method == "session/request_permission":
+			// acp-multiplex replays an unanswered permission last; answered
+			// ones are followed by more updates, which clear this flag.
+			pendingPerm = true
+		case msg.Method == "session/update":
+			var p struct {
+				Update struct {
+					Kind    string          `json:"sessionUpdate"`
+					Title   string          `json:"title"`
+					Content json.RawMessage `json:"content"`
+				} `json:"update"`
+			}
+			if json.Unmarshal(msg.Params, &p) != nil {
+				continue
+			}
+			u := p.Update
+			switch u.Kind {
+			case "session_info_update":
+				if u.Title != "" {
+					info.SessionTitle = u.Title
+				}
+			case "user_message_chunk":
+				if t := contentText(u.Content); t != "" {
+					info.LastUser = truncateRunes(t, 160)
+				}
+				busy = true
+				agentText.Reset()
+			case "agent_message_chunk":
+				agentText.WriteString(contentText(u.Content))
+				busy = true
+			case "tool_call", "tool_call_update":
+				busy = true
+			case "turn_complete":
+				busy = false
+			}
+		case msg.Result != nil:
+			var res struct {
+				AgentInfo *struct {
+					Title string `json:"title"`
+					Name  string `json:"name"`
+				} `json:"agentInfo"`
+				SessionID  string `json:"sessionId"`
+				Cwd        string `json:"cwd"`
+				StopReason string `json:"stopReason"`
+			}
+			if json.Unmarshal(msg.Result, &res) != nil {
+				continue
+			}
+			if res.AgentInfo != nil {
+				info.Title = res.AgentInfo.Title
+				if info.Title == "" {
+					info.Title = res.AgentInfo.Name
+				}
+			}
+			if res.SessionID != "" {
+				info.SessionID = res.SessionID
+			}
+			if res.Cwd != "" {
+				info.Cwd = res.Cwd
+				info.Project = filepath.Base(info.Cwd)
+			}
+			if res.StopReason != "" {
+				busy = false
+			}
+		}
+	}
+	if t := strings.TrimSpace(agentText.String()); t != "" {
+		info.LastAgent = truncateRunes(lastParagraph(t), 200)
+	}
+	switch {
+	case pendingPerm:
+		info.State = "permission"
+	case busy:
+		info.State = "working"
+	case len(lines) > 0:
+		info.State = "idle"
+	}
+}
+
+func contentText(raw json.RawMessage) string {
+	var c struct {
+		Text string `json:"text"`
+	}
+	if json.Unmarshal(raw, &c) == nil {
+		return c.Text
+	}
+	return ""
+}
+
+func lastParagraph(s string) string {
+	parts := strings.Split(strings.TrimSpace(s), "\n\n")
+	return strings.TrimSpace(parts[len(parts)-1])
+}
+
+func truncateRunes(s string, n int) string {
+	s = strings.Join(strings.Fields(s), " ")
+	r := []rune(s)
+	if len(r) <= n {
+		return s
+	}
+	return string(r[:n-1]) + "…"
 }
 
 func processCwd(pid int) string {
@@ -977,6 +1012,9 @@ func allowedRoots() []string {
 	var roots []string
 	for _, s := range socks {
 		cwd := processCwd(s.pid)
+		if cwd == "" {
+			cwd = cachedCwd(s.pid)
+		}
 		if cwd != "" && !seen[cwd] {
 			seen[cwd] = true
 			roots = append(roots, cwd)

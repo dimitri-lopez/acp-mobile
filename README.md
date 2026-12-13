@@ -16,6 +16,54 @@ Discovers all live acp-multiplex sockets on the machine, groups them by project,
 - **Auth** — random 256-bit authkey (generated on first run, stored in `~/.acp-mobile/authkey`)
 - **Security hardening** — CSRF protection, DNS rebinding protection, CSP headers, XSS-safe markdown
 
+## Phone UI (mobile-ui branch)
+
+The web app (`web/`, embedded with `go:embed`) is a phone-first PWA in the
+Nord theme, laid out after [ColliePWA](https://colliepwa.dev):
+
+- **Dashboard** — sessions sorted *needs you* (pending permission, unread
+  answer) → working → idle, with the last reply as a preview.
+- **Chat** — agent messages rendered as markdown (marked + DOMPurify) with
+  KaTeX math (`$…$`, `$$…$$`, `\(…\)`, `\[…\]`), re-rendering only the
+  changed block while streaming. Tool calls fold into one-line rows;
+  permission requests and the agent's numbered/yes-no questions become tap
+  buttons above the composer; a keys pad has Esc/stop, quick replies and the
+  agent's slash commands.
+- **Gestures** — drag a message left to quote it; a long horizontal swipe
+  (or a swipe on the title) pages to the neighbouring session; pull down at
+  the top of the dashboard or chat for the sessions waiting on you.
+- **Capture** — one tap from every screen: POST `/api/capture` files an
+  org entry via `emacsclient` using the target of org-capture template
+  `captureKey` (default `"\t"`, the Inbox template).
+- **New agent** — POST `/api/spawn {cwd}` starts a Hermes agent-shell in
+  the Emacs daemon (deferred with `run-at-time`, never blocks the daemon).
+- **Reports** — `GET /api/reports` lists recent `.org` reports;
+  `GET /api/org?path=` renders one through Emacs' HTML exporter (babel and
+  file-local variables disabled, LaTeX left for KaTeX). Headings fold, a
+  contents sheet jumps around, and `.org`/`.md` paths in chat open there.
+- **PWA** — manifest, icons and a service worker that caches only the app
+  shell (never `api/`, `files/` or the WebSocket).
+
+All JS, CSS and fonts are vendored under `web/vendor` (marked 15,
+DOMPurify 3, KaTeX 0.16, JetBrains Mono latin subset) because the CSP only
+allows `'self'`.
+
+### Config (`~/.acp-mobile/config.json`)
+
+```json
+{
+  "extraPath": [],
+  "captureKey": "\t",
+  "reportRoots": [
+    {"path": "~/src/agent-memory/vps/retros", "markdown": true},
+    {"path": "~/.hermes/cache/scratch", "maxAgeDays": 14}
+  ]
+}
+```
+
+`ACP_MOBILE_STATE_DIR` overrides `~/.acp-mobile` (authkey, link, config),
+which is handy for running a second instance next to a live one.
+
 ## Setup
 
 ```bash

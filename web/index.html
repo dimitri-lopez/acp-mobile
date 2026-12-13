@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="theme-color" content="#2E3440">
+<meta name="color-scheme" content="dark">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Agents">
+<title>Agents</title>
+<link rel="manifest" href="manifest.json" crossorigin="use-credentials">
+<link rel="icon" href="static/icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="static/icons/icon-192.png">
+<link rel="stylesheet" href="static/vendor/katex/katex.min.css">
+<link rel="stylesheet" href="static/app.css">
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-capture" viewBox="0 0 24 24"><path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16v4z M13.5 6.5l4 4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></symbol>
+  <symbol id="i-send" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-stop" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="2" fill="currentColor"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="2" fill="currentColor"/><circle cx="12" cy="12" r="2" fill="currentColor"/><circle cx="19" cy="12" r="2" fill="currentColor"/></symbol>
+  <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4l2-2zM10 20a2 2 0 0 0 4 0" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></symbol>
+  <symbol id="i-keys" viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="12" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M7 10h.01M11 10h.01M15 10h.01M8 14h8" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 5v14M6 13l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-reply" viewBox="0 0 24 24"><path d="M10 8L5 12l5 4M5 12h9a5 5 0 0 1 5 5v1" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-doc" viewBox="0 0 24 24"><path d="M7 3h7l5 5v13H7z M14 3v5h5 M10 13h6 M10 17h6" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></symbol>
+  <symbol id="i-toc" viewBox="0 0 24 24"><path d="M5 6h14M8 12h11M11 18h8" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></symbol>
+</svg>
+
+<div id="app">
+  <!-- Dashboard -->
+  <section id="dash" class="view active" aria-label="Sessions">
+    <header class="bar">
+      <div class="bar-title">
+        <h1>Agents</h1>
+        <div class="bar-sub" id="dash-sub">Loading…</div>
+      </div>
+      <button class="icon-btn" id="dash-capture" aria-label="Quick capture"><svg><use href="#i-capture"/></svg></button>
+    </header>
+    <div class="pull-indicator" id="dash-pull"><span>Release for sessions waiting on you</span></div>
+    <main id="dash-list" class="scroll"></main>
+    <footer class="dock">
+      <button class="dock-btn" id="dock-reports"><svg><use href="#i-doc"/></svg>Reports</button>
+      <button class="dock-btn" id="dock-capture"><svg><use href="#i-capture"/></svg>Capture</button>
+      <button class="dock-btn primary" id="dock-new"><svg><use href="#i-plus"/></svg>New</button>
+    </footer>
+  </section>
+
+  <!-- Chat -->
+  <section id="chat" class="view" aria-label="Chat">
+    <header class="bar">
+      <button class="icon-btn" id="chat-back" aria-label="All sessions"><svg><use href="#i-back"/></svg></button>
+      <div class="bar-title" id="chat-title-wrap">
+        <h1 id="chat-title">Session</h1>
+        <div class="bar-sub"><span class="conn-dot" id="conn-dot"></span><span id="chat-sub"></span></div>
+      </div>
+      <button class="icon-btn badge-btn" id="chat-waiting" aria-label="Waiting on you" hidden><svg><use href="#i-bell"/></svg><span class="badge" id="chat-waiting-n">0</span></button>
+      <button class="icon-btn" id="chat-capture" aria-label="Quick capture"><svg><use href="#i-capture"/></svg></button>
+      <button class="icon-btn" id="chat-menu" aria-label="Session menu"><svg><use href="#i-more"/></svg></button>
+    </header>
+    <div class="progress" id="chat-progress"></div>
+    <div class="pager-dots" id="pager-dots"></div>
+    <div class="pull-indicator" id="chat-pull"><span>Release for sessions waiting on you</span></div>
+    <div class="peek peek-left" id="peek-left"></div>
+    <div class="peek peek-right" id="peek-right"></div>
+    <main id="thread" class="scroll"><div id="thread-inner"></div></main>
+    <button class="fab-down" id="to-bottom" aria-label="Scroll to bottom"><svg><use href="#i-down"/></svg></button>
+    <div id="belt" class="belt" hidden></div>
+    <div id="pad" class="pad" hidden></div>
+    <div id="quote-chip" class="quote-chip" hidden>
+      <svg><use href="#i-reply"/></svg><span id="quote-text"></span>
+      <button class="icon-btn small" id="quote-clear" aria-label="Remove quote"><svg><use href="#i-x"/></svg></button>
+    </div>
+    <form id="composer" class="composer" autocomplete="off">
+      <button type="button" class="icon-btn" id="pad-toggle" aria-label="Quick replies"><svg><use href="#i-keys"/></svg></button>
+      <textarea id="prompt" rows="1" placeholder="Message" enterkeyhint="enter" autocapitalize="sentences" spellcheck="true"></textarea>
+      <button type="button" class="send-btn stop" id="stop-btn" aria-label="Stop" hidden><svg><use href="#i-stop"/></svg></button>
+      <button type="submit" class="send-btn" id="send-btn" aria-label="Send" disabled><svg><use href="#i-send"/></svg></button>
+    </form>
+  </section>
+
+  <!-- Reports -->
+  <section id="reports" class="view" aria-label="Reports">
+    <header class="bar">
+      <button class="icon-btn" id="reports-back" aria-label="Back"><svg><use href="#i-back"/></svg></button>
+      <div class="bar-title"><h1>Reports</h1><div class="bar-sub" id="reports-sub">.org files, newest first</div></div>
+      <button class="icon-btn" id="reports-capture" aria-label="Quick capture"><svg><use href="#i-capture"/></svg></button>
+    </header>
+    <div class="filter"><input id="reports-filter" type="search" placeholder="Filter" autocapitalize="off" spellcheck="false"></div>
+    <main id="reports-list" class="scroll"></main>
+  </section>
+
+  <!-- Document viewer (org via Emacs, markdown client-side) -->
+  <section id="doc" class="view" aria-label="Document">
+    <header class="bar">
+      <button class="icon-btn" id="doc-back" aria-label="Back"><svg><use href="#i-back"/></svg></button>
+      <div class="bar-title"><h1 id="doc-title">Document</h1><div class="bar-sub" id="doc-sub"></div></div>
+      <button class="icon-btn" id="doc-toc" aria-label="Contents"><svg><use href="#i-toc"/></svg></button>
+      <button class="icon-btn" id="doc-capture" aria-label="Quick capture"><svg><use href="#i-capture"/></svg></button>
+    </header>
+    <main id="doc-scroll" class="scroll"><article id="doc-body" class="md org"></article></main>
+  </section>
+</div>
+
+<div id="backdrop" class="backdrop"></div>
+
+<section class="sheet" id="sheet-capture" aria-label="Quick capture" role="dialog">
+  <div class="grip"></div>
+  <div class="sheet-head"><h2>Capture</h2><span class="sheet-hint" id="capture-target">→ org inbox · * Inbox</span></div>
+  <textarea id="capture-text" placeholder="First line becomes the heading…" rows="5"></textarea>
+  <div class="sheet-actions">
+    <button class="btn ghost" data-close>Cancel</button>
+    <button class="btn primary" id="capture-submit">Add to inbox</button>
+  </div>
+</section>
+
+<section class="sheet" id="sheet-new" aria-label="New agent" role="dialog">
+  <div class="grip"></div>
+  <div class="sheet-head"><h2>New Hermes agent</h2></div>
+  <label class="field"><span>Directory</span>
+    <input id="new-cwd" type="text" list="new-cwd-list" placeholder="~/src/project" autocapitalize="off" autocorrect="off" spellcheck="false">
+  </label>
+  <datalist id="new-cwd-list"></datalist>
+  <div class="chips" id="new-cwd-chips"></div>
+  <label class="field"><span>First message (optional)</span>
+    <textarea id="new-task" rows="3" placeholder="What should it do?"></textarea>
+  </label>
+  <div class="sheet-actions">
+    <button class="btn ghost" data-close>Cancel</button>
+    <button class="btn primary" id="new-submit">Start</button>
+  </div>
+</section>
+
+<section class="sheet" id="sheet-waiting" aria-label="Waiting on you" role="dialog">
+  <div class="grip"></div>
+  <div class="sheet-head"><h2>Waiting on you</h2></div>
+  <div id="waiting-list" class="sheet-list"></div>
+</section>
+
+<section class="sheet" id="sheet-menu" aria-label="Session menu" role="dialog">
+  <div class="grip"></div>
+  <div class="sheet-head"><h2 id="menu-title">Session</h2></div>
+  <div id="menu-list" class="sheet-list"></div>
+</section>
+
+<section class="sheet tall" id="sheet-toc" aria-label="Contents" role="dialog">
+  <div class="grip"></div>
+  <div class="sheet-head"><h2>Contents</h2>
+    <button class="chip" id="toc-fold">Fold all</button><button class="chip" id="toc-unfold">Unfold</button></div>
+  <div id="toc-list" class="sheet-list scroll"></div>
+</section>
+
+<section class="sheet tall" id="sheet-files" aria-label="Files" role="dialog">
+  <div class="grip"></div>
+  <div class="sheet-head">
+    <button class="icon-btn small" id="files-up" aria-label="Up"><svg><use href="#i-back"/></svg></button>
+    <h2 id="files-path">Files</h2>
+  </div>
+  <div id="files-list" class="sheet-list scroll"></div>
+  <pre id="files-view" class="file-view scroll" hidden></pre>
+</section>
+
+<div id="toast" role="status"></div>
+
+<script nonce="__CSP_NONCE__" src="static/vendor/marked.umd.js"></script>
+<script nonce="__CSP_NONCE__" src="static/vendor/purify.min.js"></script>
+<script nonce="__CSP_NONCE__" src="static/vendor/katex/katex.min.js"></script>
+<script nonce="__CSP_NONCE__" src="static/md.js"></script>
+<script nonce="__CSP_NONCE__" src="static/gestures.js"></script>
+<script nonce="__CSP_NONCE__" src="static/app.js"></script>
+</body>
+</html>
