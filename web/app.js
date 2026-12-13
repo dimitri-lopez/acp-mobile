@@ -1554,6 +1554,31 @@
     if (params.get('view') === 'reports') navigate({ view: 'reports' });
   });
   if (params.get('capture')) setTimeout(openCapture, 100);
+
+  // Prefill from a native share (Android wrapper): #compose=<text>[&target=new|recent][&pid=N].
+  // A fragment keeps the text out of server logs. target=new (default) opens the
+  // New agent sheet with the task filled in; target=recent (or a known pid) opens
+  // that chat with the composer prefilled. Nothing is sent automatically.
+  function handleCompose() {
+    if (!location.hash.startsWith('#compose=')) return;
+    const hp = new URLSearchParams(location.hash.slice(1));
+    const text = hp.get('compose') || '';
+    history.replaceState(history.state, '', location.pathname + location.search);
+    if (!text) return;
+    const pid = +hp.get('pid');
+    const recent = ordered().slice().sort((a, b) => (b.lastActivity || 0) - (a.lastActivity || 0))[0];
+    const target = pid && sessions.some(s => s.pid === pid) ? pid : hp.get('target') === 'recent' && recent ? recent.pid : 0;
+    if (target) {
+      navigate({ view: 'chat', pid: target });
+      const p = $('prompt');
+      p.value = text; autosize(); updateComposer();
+    } else {
+      openNewAgent();
+      $('new-task').value = text;
+    }
+  }
+  window.addEventListener('hashchange', () => refreshSessions().then(handleCompose));
+  if (location.hash.startsWith('#compose=')) refreshSessions().then(handleCompose);
   schedulePoll();
   measureComposer();
 
