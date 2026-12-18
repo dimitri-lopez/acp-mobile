@@ -315,7 +315,8 @@ func TestHandleResume(t *testing.T) {
 	home, _ := os.UserHomeDir()
 	for _, want := range []string{"run-at-time 0 nil", ":session-id id", "(agent-shell-session-strategy 'new)",
 		`"20261212_114318_8cfbed0b"`, elispString(home), "save-window-excursion", "condition-case",
-		"(require 'agent-shell)", "(dl/agent-session-ensure id 'hermes dir)"} {
+		"(require 'agent-shell)", "(dl/agent-session-ensure id 'hermes dir)",
+		"(agent-shell-session-restore-verbosity 'last)", "(setq-local agent-shell-session-restore-verbosity 'last)"} {
 		if !strings.Contains(e, want) {
 			t.Errorf("resume elisp lacks %q:\n%s", want, e)
 		}

@@ -815,6 +815,12 @@ func handleHistoryPreview(w http.ResponseWriter, r *http.Request) {
 // binds agent-shell-session-strategy to 'new so a failed resume can never open
 // a session picker in the frameless daemon. Both paths go through the user's
 // acp-multiplex advice, so the buffer shows up in /api/sessions.
+//
+// Phone resumes restore like agent-shell's 'last verbosity: session/load,
+// then only the last turn is rendered under a "truncated history" note, so
+// a long session lands at once in Emacs too. The let-binding covers the
+// synchronous start; the buffer-local value covers the asynchronous
+// initialize/load callbacks, which read it in the shell buffer.
 func resumeElisp(dir, id string) string {
 	return fmt.Sprintf(`(progn
   (run-at-time 0 nil
@@ -823,13 +829,19 @@ func resumeElisp(dir, id string) string {
           (progn
             (require 'agent-shell)
             (require 'agent-shell-hermes nil t)
-            (let ((default-directory (file-name-as-directory dir))
-                  (agent-shell-session-strategy 'new))
-              (save-window-excursion
-                (if (fboundp 'dl/agent-session-ensure)
-                    (dl/agent-session-ensure id 'hermes dir)
-                  (agent-shell-start :config (agent-shell-hermes-make-agent-config)
-                                     :session-id id)))))
+            (let* ((default-directory (file-name-as-directory dir))
+                   (agent-shell-session-strategy 'new)
+                   (agent-shell-session-restore-verbosity 'last)
+                   (buf (save-window-excursion
+                          (if (fboundp 'dl/agent-session-ensure)
+                              (dl/agent-session-ensure id 'hermes dir)
+                            (agent-shell-start :config (agent-shell-hermes-make-agent-config)
+                                               :session-id id)))))
+              ;; The restore runs in process callbacks after this let ends:
+              ;; pin the verbosity buffer-locally too.
+              (when (buffer-live-p buf)
+                (with-current-buffer buf
+                  (setq-local agent-shell-session-restore-verbosity 'last)))))
         (error (message "acp-mobile resume failed: %%S" err))))
     %s %s)
   t)`, elispString(dir), elispString(id))
