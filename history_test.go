@@ -328,7 +328,7 @@ func TestOmpListing(t *testing.T) {
 	os.MkdirAll(sub, 0755)
 	main := filepath.Join(dir, "2026-12-03T14-36-59-381Z_01a2.jsonl")
 	lines := []string{
-		`{"type":"title","v":1,"title":"REPORT: reporting model","source":"user"}`,
+		`{"type":"title","v":1,"title":"\udb80\ude15 REPORT: reporting model","source":"user"}`,
 		`{"type":"session","version":3,"id":"01a2","timestamp":"2026-12-03T14:36:59.381Z","cwd":"/home/u/src/marginal-filter"}`,
 		`{"type":"message","timestamp":"2026-12-03T14:37:33.337Z","message":{"role":"user","content":[{"type":"text","text":"How does the reporting model work?"}]}}`,
 		`{"type":"message","timestamp":"2026-12-03T14:37:40.000Z","message":{"role":"assistant","content":[{"type":"thinking","thinking":"hmm"},{"type":"text","text":"It **delays** reports."},{"type":"toolCall","name":"read"}]}}`,

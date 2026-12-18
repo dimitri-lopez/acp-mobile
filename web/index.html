@@ -46,6 +46,7 @@
   <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16v4z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M13 20h7" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
   <symbol id="i-gear" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></g></symbol>
   <symbol id="i-copy" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/></g></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></g></symbol>
   <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></symbol>
 </svg>
 
@@ -57,13 +58,26 @@
     <header class="bar">
       <button class="icon-btn" id="dash-settings" aria-label="Appearance"><svg><use href="#i-gear"/></svg></button>
       <div class="bar-title">
-        <h1>Agents</h1>
+        <h1>Home</h1>
         <div class="bar-sub" id="dash-sub">Loading…</div>
       </div>
       <button class="icon-btn" id="dash-capture" aria-label="Quick capture"><svg><use href="#i-capture"/></svg></button>
     </header>
     <div class="pull-indicator" id="dash-pull"><span>Release for sessions waiting on you</span></div>
-    <main id="dash-list" class="scroll"></main>
+    <main id="dash-list" class="scroll">
+      <div id="dash-live"></div>
+      <!-- Home history (past sessions, search, resume): see the "Home history" section of app.js/app.css -->
+      <section id="hh" class="hh" aria-label="History">
+        <div class="section-h">History <span class="count" id="hh-count"></span></div>
+        <label class="hh-search">
+          <svg aria-hidden="true"><use href="#i-search"/></svg>
+          <input id="hh-q" type="search" placeholder="Search past sessions" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="search">
+          <button type="button" class="icon-btn small" id="hh-clear" aria-label="Clear search" hidden><svg><use href="#i-x"/></svg></button>
+        </label>
+        <div id="hh-list"></div>
+        <div id="hh-more" class="hh-more"></div>
+      </section>
+    </main>
     <footer class="dock">
       <button class="dock-btn" id="dock-reports"><svg><use href="#i-doc"/></svg>Reports</button>
       <button class="dock-btn" id="dock-capture"><svg><use href="#i-capture"/></svg>Capture</button>
@@ -183,6 +197,24 @@
   <div class="grip"></div>
   <div class="sheet-head"><h2 id="menu-title">Session</h2></div>
   <div id="menu-list" class="sheet-list"></div>
+</section>
+
+<!-- Home history: preview of a past session, resume into Emacs -->
+<section class="sheet tall" id="sheet-history" aria-label="Session preview" role="dialog">
+  <div class="grip"></div>
+  <div class="sheet-head"><h2 id="hp-title">Session</h2><span class="hh-src" id="hp-src"></span></div>
+  <div class="hp-meta" id="hp-meta"></div>
+  <div class="hp-msgs scroll" id="hp-msgs"></div>
+  <div class="hp-warn" id="hp-warn" hidden>
+    <p id="hp-warn-text"></p>
+    <div class="acts"><button type="button" class="sbtn" id="hp-warn-cancel">Cancel</button><button type="button" class="sbtn warn" id="hp-warn-go">Resume anyway</button></div>
+  </div>
+  <div class="hp-progress" id="hp-progress" hidden><span class="hp-spin" aria-hidden="true"></span><span id="hp-progress-text">Opening in Emacs…</span></div>
+  <div class="hp-note" id="hp-note" hidden></div>
+  <div class="sheet-actions">
+    <button class="btn ghost" id="hp-copy"><svg class="hp-ico"><use href="#i-copy"/></svg>Copy id</button>
+    <button class="btn primary" id="hp-resume">Resume in Emacs</button>
+  </div>
 </section>
 
 <section class="sheet tall" id="sheet-toc" aria-label="Contents" role="dialog">

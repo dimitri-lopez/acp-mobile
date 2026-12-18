@@ -202,6 +202,14 @@ func sourceLabel(source, created string) string {
 
 var speakerPrefix = regexp.MustCompile(`^\[[^\]\n]{1,40}\]\s+`)
 
+// privateUse matches Nerd Font icons (Unicode private use areas) that omp
+// puts in titles; the web fonts have no glyphs for them.
+var privateUse = regexp.MustCompile(`[\x{E000}-\x{F8FF}\x{F0000}-\x{FFFFD}\x{100000}-\x{10FFFD}]`)
+
+func cleanTitle(s string) string {
+	return strings.TrimSpace(strings.Join(strings.Fields(privateUse.ReplaceAllString(s, "")), " "))
+}
+
 // snippetText squeezes whitespace, drops a "[name] " gateway prefix and
 // truncates to n runes.
 func snippetText(s string, n int) string {
@@ -289,7 +297,8 @@ FROM sessions s`
 		}
 		it.Agent, it.Group = "hermes", "Hermes"
 		it.SourceLabel = sourceLabel(it.Source, created)
-		if strings.TrimSpace(it.Title) == "" {
+		it.Title = cleanTitle(it.Title)
+		if it.Title == "" {
 			it.Title = snippetText(firstUser, 80)
 		}
 		if it.Title == "" {
@@ -563,7 +572,7 @@ func listOmpSessions() []historyItem {
 					if ts, err := time.Parse("2006-01-02T15-04-05.000Z", strings.SplitN(f.Name(), "_", 2)[0]); err == nil {
 						started = ts
 					}
-					t := strings.TrimSpace(title)
+					t := cleanTitle(title)
 					if t == "" {
 						t = snippetText(first, 80)
 					}

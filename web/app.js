@@ -96,7 +96,7 @@
       refreshSessions();
     }
     showView(st.view === 'chat' && !st.pid ? 'dash' : st.view);
-    if (st.view === 'dash') document.title = 'Agents';
+    if (st.view === 'dash') document.title = 'Home';
   }
 
   window.addEventListener('popstate', e => {
@@ -199,7 +199,7 @@
   }
 
   function renderDash() {
-    const list = $('dash-list');
+    const list = $('dash-live');
     const ord = ordered();
     const waiting = ord.filter(needsYou).length;
     const working = ord.filter(s => s.state === 'working').length;
@@ -211,8 +211,10 @@
     for (const pid of [...workingSince.keys()]) if (!ord.some(s => s.pid === pid)) workingSince.delete(pid);
     sessionStorage.setItem('acp-working-since', JSON.stringify([...workingSince]));
     list.textContent = '';
+    hhMarkLive();
     if (!ord.length) {
-      list.appendChild(el('div', 'empty', '<b>No agent sessions</b>Start one with <i>New agent</i>, or run agent-shell in Emacs.'));
+      list.appendChild(el('div', 'section-h', 'Live'));
+      list.appendChild(el('div', 'hh-empty-live', 'No live sessions. Start one with <i>New</i>, or resume one from History.'));
       return;
     }
     const needs = ord.filter(needsYou);
@@ -221,6 +223,7 @@
       for (const s of needs) list.appendChild(sessionCard(s));
     }
     const rest = ord.filter(s => !needsYou(s));
+    if (rest.length) list.appendChild(el('div', 'section-h', 'Live <span class="count">' + rest.length + '</span>'));
     let live = rest.filter(s => s.state === 'working' || !s.lastActivity || now / 1000 - s.lastActivity < SETTLED_AFTER);
     let settled = rest.filter(s => !live.includes(s));
     if (!live.length) { live = settled; settled = []; }
@@ -1926,6 +1929,315 @@
   });
   $('dash-settings').addEventListener('click', () => { apRender(); openSheet('sheet-appearance'); });
   apApply(apGet());
+
+  // ========================================================= Home history
+  // Past sessions under the live tree: Hermes (state.db) and omp (p14s
+  // backup), grouped by agent then day, searchable, infinite scroll. A row
+  // opens a preview sheet; Resume opens the session in an Emacs agent-shell
+  // (POST api/resume) and we poll api/sessions until it shows up live.
+
+  const hh = {
+    q: '', seq: 0, loading: false,
+    hermes: [], omp: [], hermesMore: false, ompMore: false, ompTotal: 0,
+    hermesError: '', cur: null, resumeSeq: 0,
+  };
+  const HH_PAGE = 30;
+
+  function hhLiveSession(it) {
+    return it && it.agent === 'hermes' ? sessions.find(s => s.sessionId && s.sessionId === it.id) : null;
+  }
+  function hhIsLive(it) { return !!(hhLiveSession(it) || it.live); }
+  function hhDay(sec) {
+    const d = new Date(sec * 1000), now = new Date();
+    const start = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+    const t = d.getTime();
+    if (t >= start) return 'Today';
+    if (t >= start - 86400000) return 'Yesterday';
+    if (t >= start - 6 * 86400000) return 'This week';
+    return 'Older';
+  }
+  function hhSrcClass(label) {
+    const l = String(label || '').toLowerCase();
+    return l === 'discord' ? 'discord' : l === 'emacs' ? 'emacs' : l === 'cli' || l === 'tui' ? 'cli' : 'other';
+  }
+  function hhSrcChip(it) {
+    return '<span class="hh-src ' + hhSrcClass(it.sourceLabel) + '">' + esc(it.sourceLabel || it.source || '') + '</span>';
+  }
+  // «…» marks the FTS hit; render it as <mark> after escaping.
+  function hhMatchHTML(s) { return esc(s).replace(/«/g, '<mark>').replace(/»/g, '</mark>'); }
+
+  async function hhLoad(reset) {
+    if (reset) {
+      hh.seq++;
+      Object.assign(hh, { hermes: [], omp: [], hermesMore: false, ompMore: false, ompTotal: 0, hermesError: '', loading: false });
+    }
+    if (hh.loading) return;
+    const first = !hh.hermes.length && !hh.omp.length;
+    let agent = '';
+    if (!first) {
+      if (hh.hermesMore) agent = 'hermes';
+      else if (hh.ompMore) agent = 'omp';
+      else return;
+    }
+    const offset = agent === 'omp' ? hh.omp.length : agent === 'hermes' ? hh.hermes.length : 0;
+    const seq = hh.seq;
+    hh.loading = true;
+    hhRenderMore();
+    try {
+      const qs = new URLSearchParams({ limit: HH_PAGE, offset });
+      if (hh.q) qs.set('q', hh.q);
+      if (agent) qs.set('agent', agent);
+      const r = await api('api/history?' + qs, undefined, 'GET');
+      if (seq !== hh.seq) return;
+      if (!agent || agent === 'hermes') { hh.hermes = hh.hermes.concat(r.hermes || []); hh.hermesMore = !!r.hermesMore; hh.hermesError = r.hermesError || ''; }
+      if (!agent || agent === 'omp') { hh.omp = hh.omp.concat(r.omp || []); hh.ompMore = !!r.ompMore; hh.ompTotal = r.ompTotal || 0; }
+      hhRender();
+    } catch (e) {
+      if (seq === hh.seq) $('hh-more').textContent = 'History failed: ' + e.message;
+    } finally {
+      if (seq === hh.seq) { hh.loading = false; hhRenderMore(); hhMaybeMore(); }
+    }
+  }
+
+  function hhRenderMore() {
+    const m = $('hh-more');
+    m.textContent = hh.loading ? 'Loading…' : (hh.hermesMore || hh.ompMore) ? '' : '';
+  }
+
+  function hhRow(it) {
+    const r = el('div', 'srow hrow');
+    r.setAttribute('role', 'button');
+    r.dataset.id = it.id;
+    const live = hhIsLive(it);
+    r.classList.toggle('is-live', live);
+    const line = it.match ? hhMatchHTML(it.match)
+      : esc(it.lastAgent || (it.lastUser ? 'You: ' + it.lastUser : shortPath(it.cwd)));
+    r.innerHTML = '<span class="dot"></span>' +
+      '<div class="body"><div class="t">' + esc(it.title) + '</div>' +
+      '<div class="p">' + hhSrcChip(it) + (it.warn ? '<span class="hh-warn-dot" title="Discord thread active">●</span>' : '') +
+      '<span class="hh-line">' + line + '</span></div></div>' +
+      '<span class="tm">' + timeAgo(it.lastActive * 1000) + '</span>';
+    r.addEventListener('click', () => hhOpen(it));
+    return r;
+  }
+
+  function hhGroup(list, name, blob, items, tag) {
+    const head = el('div', 'agent hh-agent', '<span class="blob">' + esc(blob) + '</span><span class="name">' + esc(name) + '</span>' +
+      (tag ? '<span class="tag">' + esc(tag) + '</span>' : ''));
+    list.appendChild(head);
+    let day = '', tree = null;
+    for (const it of items) {
+      const d = hhDay(it.lastActive);
+      if (d !== day) {
+        day = d;
+        list.appendChild(el('div', 'hh-day', esc(d)));
+        tree = el('div', 'tree');
+        list.appendChild(tree);
+      }
+      tree.appendChild(hhRow(it));
+    }
+  }
+
+  function hhRender() {
+    const list = $('hh-list');
+    list.textContent = '';
+    const nH = hh.hermes.length + (hh.hermesMore ? '+' : '');
+    $('hh-count').textContent = hh.q ? (hh.hermes.length + hh.ompTotal) + (hh.hermesMore ? '+' : '') + ' found' : '';
+    if (hh.hermesError) list.appendChild(el('div', 'hh-empty', esc(hh.hermesError)));
+    if (hh.hermes.length) hhGroup(list, 'Hermes', 'H', hh.hermes, nH + ' sessions');
+    if (hh.omp.length) hhGroup(list, 'omp · p14s', 'om', hh.omp, hh.ompTotal + ' sessions · read-only');
+    if (!hh.hermes.length && !hh.omp.length && !hh.loading) {
+      list.appendChild(el('div', 'hh-empty', hh.q ? 'Nothing matches “' + esc(hh.q) + '”.' : 'No past sessions.'));
+    }
+  }
+
+  // Live dots follow api/sessions without refetching history.
+  function hhMarkLive() {
+    const list = $('hh-list');
+    if (!list) return;
+    const byId = new Map(hh.hermes.map(it => [it.id, it]));
+    for (const r of list.querySelectorAll('.hrow')) {
+      const it = byId.get(r.dataset.id);
+      if (it) r.classList.toggle('is-live', hhIsLive(it));
+    }
+  }
+
+  // Infinite scroll: load the next page when the footer nears the viewport.
+  function hhMaybeMore() {
+    if (hh.loading || !(hh.hermesMore || hh.ompMore) || state.view !== 'dash') return;
+    const sc = $('dash-list');
+    const m = $('hh-more');
+    if (m.getBoundingClientRect().top - sc.getBoundingClientRect().bottom < 600) hhLoad(false);
+  }
+  $('dash-list').addEventListener('scroll', () => { if (!hh.loading) requestAnimationFrame(hhMaybeMore); }, { passive: true });
+
+  let hhTimer = null;
+  $('hh-q').addEventListener('input', () => {
+    $('hh-clear').hidden = !$('hh-q').value;
+    clearTimeout(hhTimer);
+    hhTimer = setTimeout(() => {
+      const q = $('hh-q').value.trim();
+      if (q === hh.q) return;
+      hh.q = q;
+      hhLoad(true);
+    }, 280);
+  });
+  $('hh-q').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); e.target.blur(); } });
+  $('hh-clear').addEventListener('click', e => {
+    e.preventDefault();
+    $('hh-q').value = ''; $('hh-clear').hidden = true;
+    if (hh.q) { hh.q = ''; hhLoad(true); }
+  });
+
+  // ---------------------------------------------------------- preview sheet
+
+  function hhFmtTime(sec) {
+    if (!sec) return '';
+    const d = new Date(sec * 1000);
+    const today = d.toDateString() === new Date().toDateString();
+    return today ? d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+      : d.toLocaleDateString([], { month: 'short', day: 'numeric' }) + ' ' + d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  }
+
+  function hhSetMeta(it) {
+    $('hp-title').textContent = it.title || 'Session';
+    const src = $('hp-src');
+    src.className = 'hh-src ' + hhSrcClass(it.sourceLabel);
+    src.textContent = it.sourceLabel || '';
+    const bits = [it.agent === 'omp' ? 'omp · p14s' : 'Hermes', shortPath(it.cwd), it.messages ? it.messages + ' messages' : '',
+      'active ' + timeAgo(it.lastActive * 1000) + (timeAgo(it.lastActive * 1000) === 'now' ? '' : ' ago')].filter(Boolean);
+    $('hp-meta').innerHTML = (hhIsLive(it) ? '<span class="hh-live-pill">live</span>' : '') + esc(bits.join(' · '));
+  }
+
+  function hhResetActions(it) {
+    $('hp-warn').hidden = true;
+    $('hp-progress').hidden = true;
+    const note = $('hp-note');
+    const btn = $('hp-resume');
+    btn.hidden = false;
+    btn.disabled = false;
+    note.hidden = true;
+    if (it.agent === 'omp' || !it.resumable) {
+      btn.textContent = 'Resume in Emacs';
+      btn.disabled = true;
+      note.textContent = it.note || 'Resume is not available for this session.';
+      note.hidden = false;
+    } else if (hhIsLive(it)) {
+      btn.textContent = 'Open live chat';
+    } else {
+      btn.textContent = 'Resume in Emacs';
+    }
+  }
+
+  async function hhOpen(it) {
+    hh.cur = it;
+    hh.resumeSeq++;
+    hhSetMeta(it);
+    hhResetActions(it);
+    const box = $('hp-msgs');
+    box.innerHTML = '<div class="doc-loading">Loading…</div>';
+    openSheet('sheet-history');
+    try {
+      const r = await api('api/history/preview?id=' + encodeURIComponent(it.id), undefined, 'GET');
+      if (hh.cur !== it) return;
+      Object.assign(it, r.session || {}, { title: (r.session && r.session.title) || it.title });
+      hhSetMeta(it);
+      hhResetActions(it);
+      box.textContent = '';
+      const msgs = r.messages || [];
+      if (!msgs.length) box.appendChild(el('div', 'hh-empty', 'No messages to show.'));
+      for (const m of msgs) {
+        if (m.role === 'user') {
+          const d = el('div', 'msg-user hp-msg', '<div><div class="bubble"></div><div class="meta"></div></div>');
+          AcpMd.renderInto(d.querySelector('.bubble'), m.text.replace(/^\[[^\]\n]{1,40}\]\s+/, '').replace(/([^\n])\n(?!\n)/g, '$1  \n'));
+          d.querySelector('.meta').textContent = hhFmtTime(m.time);
+          box.appendChild(d);
+        } else {
+          const d = el('div', 'msg-agent hp-msg', '<div class="md"></div><div class="hp-time"></div>');
+          AcpMd.renderInto(d.querySelector('.md'), m.text);
+          d.querySelector('.hp-time').textContent = hhFmtTime(m.time);
+          box.appendChild(d);
+        }
+      }
+      requestAnimationFrame(() => { box.scrollTop = box.scrollHeight; markHS(box); });
+    } catch (e) {
+      if (hh.cur === it) box.innerHTML = '<div class="hh-empty">' + esc(e.message) + '</div>';
+    }
+  }
+
+  function hhProgress(text, done) {
+    $('hp-progress').hidden = false;
+    $('hp-progress').classList.toggle('done', !!done);
+    $('hp-progress-text').textContent = text;
+  }
+
+  function hhGoLive(pid) {
+    closeSheetNow();
+    navigate({ view: 'chat', pid });
+  }
+
+  async function hhResume(force) {
+    const it = hh.cur;
+    if (!it || it.agent !== 'hermes') return;
+    const liveNow = hhLiveSession(it);
+    if (liveNow) { hhGoLive(liveNow.pid); return; }
+    if (it.warn && !force) {
+      const n = it.warnMinutes || 0;
+      $('hp-warn-text').textContent = 'This Discord thread was active ' + (n < 1 ? 'just now' : n + ' min ago') +
+        '; resuming from two places can split its history. Resume anyway?';
+      $('hp-warn').hidden = false;
+      return;
+    }
+    $('hp-warn').hidden = true;
+    const btn = $('hp-resume');
+    btn.disabled = true;
+    const seq = ++hh.resumeSeq;
+    hhProgress('Opening in Emacs…');
+    let r;
+    try {
+      r = await api('api/resume', { id: it.id });
+    } catch (e) {
+      if (seq !== hh.resumeSeq) return;
+      hhProgress('Resume failed: ' + e.message, true);
+      btn.disabled = false;
+      return;
+    }
+    if (seq !== hh.resumeSeq) return;
+    if (r.live && r.pid) { hhGoLive(r.pid); return; }
+    const t0 = Date.now();
+    const poll = async () => {
+      if (seq !== hh.resumeSeq) return;
+      await refreshSessions();
+      if (seq !== hh.resumeSeq) return;
+      const s = hhLiveSession(it);
+      if (s) { hhProgress('Live. Opening chat…', true); hhGoLive(s.pid); hhLoad(true); return; }
+      const secs = Math.round((Date.now() - t0) / 1000);
+      if (secs < 60) {
+        hhProgress('Opening in Emacs… loading the session (' + secs + ' s)');
+        setTimeout(poll, 1500);
+      } else {
+        hhProgress('Not live after 60 s. The buffer may still be loading in Emacs; check there, or try again.', true);
+        btn.disabled = false;
+      }
+    };
+    setTimeout(poll, 1200);
+  }
+  $('hp-resume').addEventListener('click', () => hhResume(false));
+  $('hp-warn-go').addEventListener('click', () => hhResume(true));
+  $('hp-warn-cancel').addEventListener('click', () => { $('hp-warn').hidden = true; });
+  $('hp-copy').addEventListener('click', async () => {
+    const id = hh.cur && hh.cur.id;
+    if (!id) return;
+    try { await navigator.clipboard.writeText(id); toast('Copied ' + id); }
+    catch (_) {
+      const ta = el('textarea'); ta.value = id; document.body.appendChild(ta); ta.select();
+      try { document.execCommand('copy'); toast('Copied ' + id); } catch (e) { toast(id); }
+      ta.remove();
+    }
+  });
+
+  hhLoad(true);
+  // ======================================================= /Home history
 
   // ------------------------------------------------------------ lifecycle
 
