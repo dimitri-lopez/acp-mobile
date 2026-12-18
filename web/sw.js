@@ -1,11 +1,12 @@
 // Service worker: caches the app shell only. API calls, WebSocket traffic
 // and file/org content always go to the network.
-const CACHE = 'acp-mobile-shell-v3';
+const CACHE = 'acp-mobile-shell-v4';
 const SHELL = [
   './',
   'static/app.css', 'static/app.js', 'static/md.js', 'static/gestures.js',
   'static/vendor/marked.umd.js', 'static/vendor/purify.min.js',
   'static/vendor/katex/katex.min.js', 'static/vendor/katex/katex.min.css',
+  'static/vendor/codemirror.bundle.js',
   'static/icons/icon.svg', 'manifest.json',
   'static/art/pomegranate.jpg',
   'static/vendor/fonts/figtree-latin-400-normal.woff2', 'static/vendor/fonts/figtree-latin-400-italic.woff2',
