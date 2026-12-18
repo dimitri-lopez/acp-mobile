@@ -1341,8 +1341,16 @@
     }
     const answers = questionAnswers();
     if (answers.length) {
-      belt.appendChild(el('div', 'belt-h', 'Quick answer'));
-      for (const a of answers) {
+      // Folded by default so the reply is read first; tap to show the
+      // answers. Folds again when a new reply brings new answers.
+      const key = chat.items.length + ':' + answers.map(a => a.send).join('|');
+      if (chat.beltKey !== key) { chat.beltKey = key; chat.beltOpen = false; }
+      const h = el('button', 'belt-h belt-toggle' + (chat.beltOpen ? ' open' : ''));
+      h.type = 'button';
+      h.textContent = (chat.beltOpen ? '▾ ' : '▸ ') + 'Quick answers · ' + answers.length;
+      h.addEventListener('click', () => { chat.beltOpen = !chat.beltOpen; renderBelt(); measureComposer(); });
+      belt.appendChild(h);
+      if (chat.beltOpen) for (const a of answers) {
         const c = el('button', 'chip answer');
         c.type = 'button';
         c.textContent = a.label;

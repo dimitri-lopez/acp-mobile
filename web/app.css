@@ -485,6 +485,8 @@ svg { width: 22px; height: 22px; flex: none; }
 .belt { flex-wrap: wrap; }
 .belt .belt-h { width: 100%; font: 600 calc(12px * var(--ts)) var(--font-ui); letter-spacing: .04em; color: var(--warn); }
 .belt .choice { flex: 1 1 40%; min-width: 120px; }
+.belt .belt-toggle { border: 0; background: transparent; padding: 2px 0; text-align: left; cursor: pointer; color: var(--muted); font-weight: 500; }
+.belt .belt-toggle.open { color: var(--warn); }
 .pad { flex-wrap: wrap; padding-bottom: 6px; max-height: 32vh; overflow-y: auto; }
 .chip {
   flex: none; min-height: 40px; padding: 8px 15px; border-radius: 999px; border: 1px solid var(--rim);
