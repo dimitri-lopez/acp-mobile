@@ -43,34 +43,37 @@ const org = StreamLanguage.define({
   },
 });
 
+// Every colour, size and font is a CSS custom property from app.css
+// (--ed-*, --font-mono), so themes restyle the editor without a rebuild.
 const hl = HighlightStyle.define([
-  { tag: t.heading1, color: 'var(--n8)', fontWeight: '700' },
-  { tag: t.heading2, color: 'var(--n7)', fontWeight: '700' },
-  { tag: t.heading3, color: 'var(--n9)', fontWeight: '700' },
-  { tag: [t.heading4, t.heading5, t.heading6, t.heading], color: 'var(--purple)', fontWeight: '700' },
-  { tag: [t.meta, t.comment, t.processingInstruction], color: 'var(--fg-faint)' },
-  { tag: [t.link, t.url], color: 'var(--n8)', textDecoration: 'underline' },
-  { tag: t.string, color: 'var(--green)' },
-  { tag: t.monospace, color: 'var(--yellow)' },
+  { tag: t.heading1, color: 'var(--ed-h1)', fontWeight: '700' },
+  { tag: t.heading2, color: 'var(--ed-h2)', fontWeight: '700' },
+  { tag: t.heading3, color: 'var(--ed-h3)', fontWeight: '700' },
+  { tag: [t.heading4, t.heading5, t.heading6, t.heading], color: 'var(--ed-h4)', fontWeight: '700' },
+  { tag: [t.meta, t.comment, t.processingInstruction], color: 'var(--ed-meta)' },
+  { tag: [t.link, t.url], color: 'var(--ed-link)', textDecoration: 'underline' },
+  { tag: t.string, color: 'var(--ed-date)' },
+  { tag: t.monospace, color: 'var(--ed-code)' },
   { tag: t.emphasis, fontStyle: 'italic' },
   { tag: t.strong, fontWeight: '700' },
-  { tag: t.quote, color: 'var(--fg-dim)' },
+  { tag: t.quote, color: 'var(--ed-quote)' },
 ]);
 
 const theme = EditorView.theme({
-  '&': { height: '100%', backgroundColor: 'var(--bg)', color: 'var(--fg)', fontSize: 'var(--ed-size, 15px)' },
-  '.cm-scroller': { fontFamily: 'var(--mono)', lineHeight: '1.55', overscrollBehavior: 'contain' },
-  '.cm-content': { padding: '10px 0 40vh', caretColor: 'var(--n8)' },
+  '&': { height: '100%', backgroundColor: 'var(--ed-bg)', color: 'var(--ed-text)', fontSize: 'var(--ed-size)' },
+  '.cm-scroller': { fontFamily: 'var(--font-mono)', lineHeight: '1.55', overscrollBehavior: 'contain' },
+  '.cm-content': { padding: '10px 0 40vh', caretColor: 'var(--ed-caret)' },
   '.cm-line': { padding: '0 12px' },
   '&.cm-focused': { outline: 'none' },
-  '.cm-cursor, .cm-dropCursor': { borderLeftColor: 'var(--n8)', borderLeftWidth: '2px' },
-  '&.cm-focused .cm-selectionBackground, .cm-selectionBackground, ::selection': { backgroundColor: '#4C566A !important' },
-  '.cm-activeLine': { backgroundColor: 'rgba(76,86,106,.22)' },
-  '.cm-panels': { backgroundColor: 'var(--bg-raised)', color: 'var(--fg)', borderColor: 'var(--line)' },
+  '.cm-cursor, .cm-dropCursor': { borderLeftColor: 'var(--ed-caret)', borderLeftWidth: '2px' },
+  '&.cm-focused .cm-selectionBackground, .cm-selectionBackground, ::selection': { backgroundColor: 'var(--ed-selection) !important' },
+  '.cm-activeLine': { backgroundColor: 'var(--ed-active-line)' },
+  '.cm-panels': { backgroundColor: 'var(--surface)', color: 'var(--text)', borderColor: 'var(--border)', fontFamily: 'var(--font-ui)' },
   '.cm-panels input, .cm-panels button': { fontSize: '15px' },
-  '.cm-searchMatch': { backgroundColor: 'rgba(235,203,139,.3)' },
-  '.cm-searchMatch-selected': { backgroundColor: 'rgba(136,192,208,.4)' },
-  '.cm-placeholder': { color: 'var(--fg-faint)' },
+  '.cm-textfield': { borderRadius: 'var(--radius-btn)', borderColor: 'var(--border)' },
+  '.cm-searchMatch': { backgroundColor: 'var(--ed-search-match)' },
+  '.cm-searchMatch-selected': { backgroundColor: 'var(--ed-search-current)' },
+  '.cm-placeholder': { color: 'var(--faint)' },
 }, { dark: true });
 
 function langFor(path) {
