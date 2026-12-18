@@ -181,6 +181,9 @@
       if (chat.pid) markViewed(sessions.find(s => s.pid === chat.pid));
       renderDash();
       updateChatChrome();
+      // Drop parked chats whose session is gone; prefetch the rest.
+      for (const [pid, e] of parked) if (!sessions.some(s => s.pid === pid)) { parked.delete(pid); if (e.state.ws) { e.state.ws.onclose = null; e.state.ws.close(); } }
+      prefetchAll();
     }).catch(err => {
       $('dash-sub').textContent = 'Error: ' + err.message;
     }).finally(() => { refreshing = null; });
@@ -398,14 +401,13 @@
   // Parked chats: leaving a chat keeps its socket open and its state and
   // rendered thread in memory; updates that arrive meanwhile are buffered.
   // Coming back swaps it all in with no reconnect and no replay.
-  const PARK_MAX = 6;
+  const PARK_MAX = 10;
   const parked = new Map();
   function parkChat() {
     if (!chat.pid || chat.replaying || !chat.ws || chat.ws.readyState !== 1) return false;
     flushRender(); // nothing of this chat may render into the next one
     const frag = document.createDocumentFragment();
     while (inner.firstChild) frag.appendChild(inner.firstChild);
-    frag.querySelectorAll('.tool-sum').forEach(n => n.remove());
     clearTimeout(chat.replayTimer); clearTimeout(chat.reconnectTimer);
     const entry = { state: Object.assign({}, chat), frag, scroll: atBottom ? -1 : thread.scrollTop, buf: [], dead: false };
     const ws = chat.ws;
@@ -442,6 +444,85 @@
     updateComposer(); renderBelt(); renderPad();
     return true;
   }
+  // ----- prefetch: every live session is connected, replayed and rendered
+  // in the background, then parked, so the first swipe to it is instant too.
+  // The render reuses the one chat pipeline: the current chat is stashed,
+  // the neighbour is replayed and parked, the current chat is restored, all
+  // in one synchronous task (nothing paints in between).
+  const prefetching = new Set();
+  function wsURL(pid) {
+    const u = new URL('ws', location.href);
+    u.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
+    u.search = '?sock=' + pid;
+    return u.href;
+  }
+  function prefetch(pid) {
+    if (!pid || pid === chat.pid || parked.has(pid) || prefetching.has(pid)) return;
+    prefetching.add(pid);
+    const ws = new WebSocket(wsURL(pid));
+    const msgs = [], late = [];
+    let timer = null, settled = false;
+    const done = () => {
+      if (settled) return;
+      settled = true;
+      ws.onmessage = e => late.push(e.data);
+      adopt(pid, ws, msgs, late);
+    };
+    ws.onopen = () => { timer = setTimeout(done, 700); };
+    ws.onmessage = e => {
+      try { msgs.push(JSON.parse(e.data)); } catch (_) {}
+      clearTimeout(timer); timer = setTimeout(done, 150);
+    };
+    ws.onclose = () => { prefetching.delete(pid); clearTimeout(timer); };
+  }
+  function adopt(pid, ws, msgs, late) {
+    if (ws.readyState !== 1) { prefetching.delete(pid); return; }
+    if (pid === chat.pid || parked.has(pid)) { ws.onclose = null; ws.close(); prefetching.delete(pid); return; }
+    if (chat.replaying || sw || ghost) { setTimeout(() => adopt(pid, ws, msgs, late), 250); return; }
+    flushRender();
+    const cur = { state: Object.assign({}, chat), frag: document.createDocumentFragment(), scroll: atBottom ? -1 : thread.scrollTop, docTitle: document.title };
+    while (inner.firstChild) cur.frag.appendChild(inner.firstChild);
+    try {
+      resetChat();
+      const s = sessions.find(x => x.pid === pid);
+      Object.assign(chat, { pid, ws, bufferName: s ? s.bufferName || '' : '', title: s ? sessionName(s) : 'Session ' + pid,
+        cwd: s ? s.cwd || '' : '', resuming: false, snapShown: false, firstMessage: null, replaying: true, replayBuf: msgs });
+      finishReplay();
+      if (parkChat()) parked.get(pid).buf.push(...late);
+      else { ws.onclose = null; ws.close(); }
+    } catch (e) {
+      console.warn('prefetch', pid, e);
+      try { ws.onclose = null; ws.close(); } catch (_) {}
+    } finally {
+      prefetching.delete(pid);
+      resetChat();
+      Object.assign(chat, cur.state);
+      inner.appendChild(cur.frag);
+      if (chat.pid) {
+        groupTools();
+        if (cur.scroll < 0) scrollToBottom(); else thread.scrollTop = cur.scroll;
+        setConn(chat.replaying ? '' : chat.busy ? 'busy' : 'ok');
+        setBusy(chat.busy);
+        updateComposer(); renderBelt(); renderPad(); updateChatChrome();
+      }
+      document.title = cur.docTitle;
+    }
+  }
+  // Prefetch the live sessions one at a time, neighbours of the open chat first.
+  let prefetchQueued = false;
+  function prefetchAll() {
+    if (prefetchQueued) return;
+    prefetchQueued = true;
+    setTimeout(() => {
+      prefetchQueued = false;
+      const ord = ordered();
+      const i = ord.findIndex(s => s.pid === chat.pid);
+      const pick = i >= 0 ? [ord[(i + 1) % ord.length], ord[(i - 1 + ord.length) % ord.length]].concat(ord) : ord;
+      const next = pick.find(s => s && s.pid !== chat.pid && !parked.has(s.pid) && !prefetching.has(s.pid) && !s.resuming);
+      if (next && parked.size < PARK_MAX) { prefetch(next.pid); setTimeout(prefetchAll, 400); }
+    }, 300);
+  }
+
   function saveSnap() {
     if (!chat.pid || chat.replaying || !inner.children.length) return;
     const frag = document.createDocumentFragment();
@@ -600,6 +681,7 @@
     chat.renderFrom = lastTurnStart();
     chat.snapShown = false;
     renderAll();
+    if (!prefetching.has(chat.pid)) prefetchAll();
     chat.lastReplay = { messages: msgs.length, items: chat.items.length, rendered: chat.items.length - chat.renderFrom, ms: Math.round(performance.now() - t0) };
     setConn(chat.busy ? 'busy' : 'ok');
     updateComposer();
@@ -1555,9 +1637,45 @@
     if (i < 0 || ord.length < 2) return null;
     return ord[(i + dir + ord.length) % ord.length];
   }
+  // Ghost pane: while dragging, the neighbour's real (parked) thread slides
+  // in beside the current one, 1:1 with the finger. Its nodes are borrowed
+  // from the parked fragment and handed back when the drag ends.
+  let ghost = null;
+  function ghostShow(dir) {
+    const nb = neighbor(dir);
+    const e = nb && parked.get(nb.pid);
+    if (!e || e.dead) { ghostHide(); return null; }
+    if (ghost && ghost.pid === nb.pid) return ghost;
+    ghostHide();
+    const r = thread.getBoundingClientRect();
+    const g = el('div', 'ghost-pane');
+    g.style.left = r.left + 'px'; g.style.top = r.top + 'px'; g.style.width = r.width + 'px'; g.style.height = r.height + 'px';
+    const gi = el('div', 'ghost-inner');
+    gi.appendChild(e.frag);
+    g.appendChild(gi);
+    thread.parentNode.appendChild(g);
+    g.scrollTop = e.scroll < 0 ? g.scrollHeight : e.scroll;
+    ghost = { pid: nb.pid, dir, el: g, gi, entry: e, w: r.width };
+    return ghost;
+  }
+  function ghostHide() {
+    if (!ghost) return;
+    const f = document.createDocumentFragment();
+    while (ghost.gi.firstChild) f.appendChild(ghost.gi.firstChild);
+    ghost.entry.frag = f;
+    ghost.el.remove();
+    ghost = null;
+  }
   function pageMove(dx) {
     inner.classList.add('dragging');
-    inner.style.transform = 'translateX(' + dx * 0.85 + 'px)';
+    inner.style.transform = 'translateX(' + dx + 'px)';
+    const g = ghostShow(dx < 0 ? 1 : -1);
+    if (g) {
+      g.el.classList.add('dragging');
+      g.el.style.transform = 'translateX(' + (dx < 0 ? g.w + dx : -g.w + dx) + 'px)';
+      $('peek-left').classList.remove('show'); $('peek-right').classList.remove('show');
+      return;
+    }
     const nb = neighbor(dx < 0 ? 1 : -1);
     const peek = dx < 0 ? $('peek-right') : $('peek-left');
     const other = dx < 0 ? $('peek-left') : $('peek-right');
@@ -1569,10 +1687,32 @@
     inner.style.transform = '';
     $('peek-left').classList.remove('show');
     $('peek-right').classList.remove('show');
+    if (ghost) {
+      const g = ghost;
+      g.el.classList.remove('dragging');
+      g.el.style.transform = 'translateX(' + (g.dir > 0 ? g.w : -g.w) + 'px)';
+      setTimeout(() => { if (ghost === g) ghostHide(); }, 170);
+    }
   }
   function switchSession(dir) {
     const nb = neighbor(dir);
     if (!nb) { pageReset(); return; }
+    if (ghost && ghost.pid === nb.pid) {
+      // Settle both panes, then swap in the parked chat under the ghost.
+      const g = ghost;
+      inner.classList.remove('dragging'); g.el.classList.remove('dragging');
+      inner.style.transform = 'translateX(' + (dir > 0 ? -g.w : g.w) + 'px)';
+      g.el.style.transform = 'translateX(0)';
+      setTimeout(() => {
+        if (ghost !== g) return;
+        ghostHide();
+        inner.classList.add('dragging');
+        inner.style.transform = '';
+        navigate({ view: 'chat', pid: nb.pid }, true);
+        requestAnimationFrame(() => inner.classList.remove('dragging'));
+      }, 150);
+      return;
+    }
     inner.classList.remove('dragging');
     inner.style.transform = 'translateX(' + (dir > 0 ? -100 : 100) + '%)';
     setTimeout(() => {
@@ -1590,10 +1730,31 @@
     const r = it.el.querySelector('.swipe-reply'); if (r) { r.style.opacity = ''; r.style.transform = ''; }
     setTimeout(() => it.el && it.el.classList.remove('snap'), 220);
   }
+  // Long-press a message to quote it.
+  let lpTimer = null, lpAt = null;
+  thread.addEventListener('pointerdown', e => {
+    const node = e.target.closest('.item.quotable');
+    if (!node || e.target.closest('a, button')) return;
+    lpAt = { x: e.clientX, y: e.clientY };
+    clearTimeout(lpTimer);
+    lpTimer = setTimeout(() => {
+      if (getSelection && String(getSelection()).length) return;
+      const it = node._item || chat.items[+node.dataset.iid];
+      if (!it) return;
+      setQuote(quoteFromItem(it));
+      if (navigator.vibrate) navigator.vibrate(12);
+      node.classList.add('lp-flash'); setTimeout(() => node.classList.remove('lp-flash'), 300);
+    }, 480);
+  });
+  thread.addEventListener('pointermove', e => { if (lpAt && Math.hypot(e.clientX - lpAt.x, e.clientY - lpAt.y) > 8) { clearTimeout(lpTimer); lpAt = null; } });
+  ['pointerup', 'pointercancel'].forEach(t => thread.addEventListener(t, () => { clearTimeout(lpTimer); lpAt = null; }));
+
   Gestures.hswipe(thread, {
     start(target, dx) {
-      const node = target.closest('.item.quotable');
-      sw = { mode: node && dx < 0 ? 'quote' : 'page', item: node && node._item };
+      // Horizontal swipes always page (a fidget-fast pager); quoting is a
+      // long-press on a message or its reply button.
+      clearTimeout(lpTimer);
+      sw = { mode: 'page' };
       return true;
     },
     move(dx) {

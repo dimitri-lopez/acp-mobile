@@ -279,7 +279,11 @@ svg { width: 22px; height: 22px; flex: none; }
 
 /* ---------- Chat thread ---------- */
 #thread { flex: 1; position: relative; touch-action: pan-y; }
-#thread-inner { padding: 6px 20px 24px; transition: transform .22s ease; will-change: transform; }
+#thread-inner { padding: 6px 20px 24px; transition: transform .15s cubic-bezier(.2,.8,.2,1); will-change: transform; }
+.ghost-pane { position: fixed; overflow: hidden; pointer-events: none; z-index: 2; transition: transform .15s cubic-bezier(.2,.8,.2,1); will-change: transform; }
+.ghost-pane.dragging { transition: none; }
+.item.lp-flash { background: var(--accent-soft); border-radius: var(--radius-chip); transition: background .3s; }
+.ghost-inner { padding: 6px 20px 24px; max-width: 720px; margin: 0 auto; }
 #thread-inner.dragging { transition: none; }
 
 .peek {

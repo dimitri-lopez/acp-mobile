@@ -1,6 +1,6 @@
 // Service worker: caches the app shell only. API calls, WebSocket traffic
 // and file/org content always go to the network.
-const CACHE = 'acp-mobile-shell-v12';
+const CACHE = 'acp-mobile-shell-v14';
 const SHELL = [
   './',
   'static/app.css', 'static/app.js', 'static/md.js', 'static/gestures.js', 'static/markup.js',
