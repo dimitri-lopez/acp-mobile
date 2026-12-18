@@ -38,12 +38,16 @@ func reportRoots() []reportRoot {
 	if len(roots) == 0 {
 		roots = defaultReportRoots()
 	}
+	// Mark up reports always show (see markup.go), whatever the config lists.
+	roots = append(append([]reportRoot(nil), roots...), reportRoot{Path: markupDir()})
 	out := make([]reportRoot, 0, len(roots))
+	seen := map[string]bool{}
 	for _, r := range roots {
 		p := expandHome(r.Path)
-		if !filepath.IsAbs(p) {
+		if !filepath.IsAbs(p) || seen[filepath.Clean(p)] {
 			continue
 		}
+		seen[filepath.Clean(p)] = true
 		out = append(out, reportRoot{Path: filepath.Clean(p), MaxAgeDays: r.MaxAgeDays, Markdown: r.Markdown})
 	}
 	return out

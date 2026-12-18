@@ -39,6 +39,9 @@ type config struct {
 	// ReportRoots lists directories scanned for .org reports
 	// (default: ~/src/agent-memory/vps/retros and ~/.hermes/cache/scratch).
 	ReportRoots []reportRoot `json:"reportRoots"`
+	// MarkupDir is where Mark up reports are saved (default
+	// ~/Dropbox/agent-markup); it is always listed as a report root.
+	MarkupDir string `json:"markupDir"`
 }
 
 var appConfig config
@@ -253,6 +256,7 @@ func main() {
 	mux.HandleFunc("/api/history/preview", handleHistoryPreview)
 	mux.HandleFunc("/api/resume", handleResume)
 	mux.HandleFunc("/api/file", handleFile)
+	mux.HandleFunc("/api/markup", handleMarkup)
 	mux.HandleFunc("/files/list", handleFileList)
 	mux.HandleFunc("/files/read", handleFileRead)
 	registerUsageRoutes(mux)
@@ -353,6 +357,8 @@ func main() {
 		limit := int64(1 << 20)
 		if r.URL.Path == "/api/doc" {
 			limit = maxDocRequestBytes
+		} else if r.URL.Path == "/api/markup" {
+			limit = maxMarkupRequestBytes
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, limit)
 		wrapped.ServeHTTP(w, r)

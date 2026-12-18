@@ -1,0 +1,55 @@
+#+TITLE: UI markup: 2 pins on Home (dash)
+#+DATE: [2026-12-18 Fri 10:22]
+#+STARTUP: showall inlineimages
+
+#+ATTR_ORG: :width 360
+[[file:2026-12-18-102233.jpg]]
+
+Header feels heavy.
+ * not a heading
+
+- View :: Home (dash)
+- Theme :: hermes
+- Viewport :: 412×915 CSS px @2.625x
+- URL :: /
+- App :: Agent β (AgentAndroid/1)
+- Screenshot :: native
+- Sent to :: throwaway session
+
+* Pin 1: Gear icon is too big
+:PROPERTIES:
+:PIN: 1
+:SELECTOR: #dash-settings
+:TAG: button
+:ROLE: button
+:RECT: x=8 y=10 40×40
+:TOKENS: --ts --radius-btn
+:END:
+| property | value |
+|-|-|
+| color | rgb(255, 255, 255) |
+| border-radius | var ¦ 10px |
+| width | 40px |
+| height | 40px |
+
+* Pin 2: Title weight
+:PROPERTIES:
+:PIN: 2
+:SELECTOR: #dash > header.bar > div.bar-title > h1
+:TAG: h1
+:RECT: x=60 y=12 80×22
+:END:
+Title weight
+make it 600, not 700
+
+Text: =Home=
+
+| property | value |
+|-|-|
+| font-family | Figtree, sans-serif |
+| font-size | 19px |
+| font-weight | 700 |
+| zz-custom | 1 |
+
+* Ink
+- Stroke 1 :: x=10 y=300 200×30; covers #uc, #hh-q
