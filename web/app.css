@@ -871,3 +871,9 @@ svg { width: 22px; height: 22px; flex: none; }
 .toc-row .toc-kw { flex: none; font: 700 calc(9.5px * var(--ts))/1.7 var(--font-mono); padding: 0 .5em; border-radius: 5px; color: var(--bg); background: var(--danger); margin-right: 8px; }
 .toc-row .toc-kw.NEXT { background: var(--spark); } .toc-row .toc-kw.DONE { background: none; color: var(--faint); box-shadow: inset 0 0 0 1px var(--faint); }
 /* =================== end org view (orgview branch) =================== */
+/* ===================== replay paging (replay branch) ===================== */
+.load-more small { color: var(--faint); margin-left: .4em; font-size: .85em; }
+.replay-note { display: flex; align-items: center; justify-content: center; gap: 10px; padding: 48px 12px; color: var(--muted); font-size: calc(14px * var(--ts)); }
+.replay-note small { color: var(--faint); margin-left: .3em; }
+.hp-progress #hp-keep { margin-left: auto; flex: none; }
+/* =================== end replay paging (replay branch) =================== */

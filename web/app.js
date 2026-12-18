@@ -359,7 +359,15 @@
     modes: [], mode: null, config: [], commands: [], queue: [], promptIds: new Set(), usage: null,
     agentName: '', bufferName: '', title: '', renderFrom: 0, reconnectDelay: 1000, reconnectTimer: null,
     firstMessage: null, cwd: '',
+    // Replay paging (agent-shell's 'last' restore): only the last turn is
+    // rendered on open; earlier turns render on demand, TURN_PAGE at a time.
+    resuming: false, bulk: false, loadingMore: false, userScrolled: false, moreEl: null,
+    replayStart: 0, replayHasCmds: false, replayNoteAt: 0,
   };
+  const TURN_PAGE = 10;
+  // Set by the History resume flow right before it opens the chat: that
+  // session is still being loaded by Emacs, so its history keeps streaming.
+  let pendingResumePid = 0;
   let nextId = 1000;
   let atBottom = true;
   const thread = $('thread'), inner = $('thread-inner');
@@ -369,6 +377,7 @@
       sessionId: null, items: [], replaying: false, replayBuf: [], busy: false, cur: null, curThought: null,
       tools: new Map(), perms: new Map(), plan: null, modes: [], mode: null, config: [], commands: [],
       queue: [], promptIds: new Set(), usage: null, agentName: '', renderFrom: 0, title: '',
+      bulk: false, loadingMore: false, userScrolled: false, moreEl: null, replayHasCmds: false, replayNoteAt: 0,
     });
     clearTimeout(chat.replayTimer);
     inner.textContent = '';
@@ -394,6 +403,8 @@
     chat.bufferName = s ? s.bufferName || '' : '';
     chat.title = s ? sessionName(s) : 'Session ' + pid;
     chat.cwd = s ? s.cwd || '' : '';
+    chat.resuming = pendingResumePid === pid;
+    pendingResumePid = 0;
     markViewed(s);
     clearQuote();
     updateChatChrome();
@@ -408,18 +419,24 @@
     chat.ws = ws;
     chat.replaying = true;
     chat.replayBuf = [];
+    chat.replayStart = Date.now();
+    chat.replayHasCmds = false;
     setConn('');
+    if (chat.resuming) replayNote();
     ws.onopen = () => {
       chat.reconnectDelay = 1000;
-      chat.replayTimer = setTimeout(finishReplay, 600);
+      chat.replayTimer = setTimeout(finishReplay, replayIdle());
     };
     ws.onmessage = e => {
       let msg;
       try { msg = JSON.parse(e.data); } catch (_) { return; }
       if (chat.replaying) {
         chat.replayBuf.push(msg);
+        if (msg.method === 'session/update' && msg.params && msg.params.update &&
+            msg.params.update.sessionUpdate === 'available_commands_update') chat.replayHasCmds = true;
         clearTimeout(chat.replayTimer);
-        chat.replayTimer = setTimeout(finishReplay, 150);
+        chat.replayTimer = setTimeout(finishReplay, replayIdle());
+        if (chat.resuming && Date.now() - chat.replayNoteAt > 250) replayNote();
       } else {
         handle(msg, true);
       }
@@ -451,16 +468,44 @@
   function wsOpen() { return chat.ws && chat.ws.readyState === 1; }
   function wsSend(obj) { if (wsOpen()) { chat.ws.send(JSON.stringify(obj)); return true; } toast('Not connected', true); return false; }
 
+  // The replay ends when the socket goes quiet. A session the History tab
+  // just resumed is still loading in Emacs, so its history may stream for a
+  // while: wait for available_commands_update (Hermes sends it after the
+  // loaded history), up to RESUME_WAIT, before rendering.
+  const RESUME_WAIT = 90000;
+  function replayIdle() {
+    if (!chat.resuming || chat.replayHasCmds) return chat.replayBuf.length ? 150 : 600;
+    return Math.max(150, Math.min(2500, RESUME_WAIT - (Date.now() - chat.replayStart)));
+  }
+  function replayNote() {
+    chat.replayNoteAt = Date.now();
+    let n = inner.querySelector(':scope > .replay-note');
+    if (!n) { inner.textContent = ''; n = el('div', 'replay-note'); inner.appendChild(n); }
+    const k = chat.replayBuf.length;
+    n.innerHTML = '<span class="hp-spin" aria-hidden="true"></span><span>Loading latest messages…' +
+      (k ? ' <small>' + k + ' received</small>' : '') + '</span>';
+  }
+
   function finishReplay() {
     if (!chat.replaying) return;
+    if (chat.resuming && !chat.replayHasCmds && Date.now() - chat.replayStart < RESUME_WAIT) {
+      chat.replayTimer = setTimeout(finishReplay, replayIdle());
+      return;
+    }
+    const t0 = performance.now();
     chat.replaying = false;
+    chat.resuming = false;
     const msgs = chat.replayBuf;
     chat.replayBuf = [];
     let lastWasPerm = false;
-    for (const m of msgs) {
-      handle(m, false);
-      lastWasPerm = m.method === 'session/request_permission';
-    }
+    // Build the item model for the whole history without touching the DOM.
+    chat.bulk = true;
+    try {
+      for (const m of msgs) {
+        handle(m, false);
+        lastWasPerm = m.method === 'session/request_permission';
+      }
+    } finally { chat.bulk = false; }
     // acp-multiplex replays an unanswered permission request last.
     for (const p of chat.perms.values()) {
       p.interactive = lastWasPerm && msgs.length && p.msg === msgs[msgs.length - 1];
@@ -468,8 +513,9 @@
       markDirty(p);
     }
     if (lastWasPerm) setBusy(true);
-    chat.renderFrom = Math.max(0, chat.items.length - 60);
+    chat.renderFrom = lastTurnStart();
     renderAll();
+    chat.lastReplay = { messages: msgs.length, items: chat.items.length, rendered: chat.items.length - chat.renderFrom, ms: Math.round(performance.now() - t0) };
     setConn(chat.busy ? 'busy' : 'ok');
     updateComposer();
     renderBelt();
@@ -801,6 +847,7 @@
   const dirty = new Set();
   let rafPending = false;
   function markDirty(it) {
+    if (chat.bulk) return; // finishReplay renders what it needs afterwards
     dirty.add(it);
     if (!chat.replaying && !rafPending) { rafPending = true; requestAnimationFrame(flushRender); }
   }
@@ -819,15 +866,14 @@
   }
   function renderAll() {
     inner.textContent = '';
-    if (chat.renderFrom > 0) inner.appendChild(loadMoreButton());
-    for (let i = chat.renderFrom; i < chat.items.length; i++) {
-      const it = chat.items[i];
-      it.el = buildItem(it);
-      inner.appendChild(it.el);
-      updateItem(it);
-    }
+    chat.moreEl = null;
+    const frag = document.createDocumentFragment();
+    if (chat.renderFrom > 0) frag.appendChild(loadMoreRow());
+    const els = buildRange(chat.renderFrom, chat.items.length, frag);
     dirty.clear();
-    if (!chat.items.length) inner.appendChild(el('div', 'sys', 'No messages yet. Say hello.'));
+    if (!chat.items.length) frag.appendChild(el('div', 'sys', 'No messages yet. Say hello.'));
+    inner.appendChild(frag);
+    markHSAll(els);
     renderTyping();
   }
   function insertItem(it) {
@@ -841,24 +887,74 @@
     }
     if (typing && typing.parentNode === inner) inner.insertBefore(it.el, typing); else inner.appendChild(it.el);
   }
-  function loadMoreButton() {
-    const b = el('button', 'load-more', 'Load earlier messages');
-    b.addEventListener('click', () => {
-      const prevH = thread.scrollHeight, prevTop = thread.scrollTop;
-      const from = Math.max(0, chat.renderFrom - 60);
-      const frag = document.createDocumentFragment();
-      for (let i = from; i < chat.renderFrom; i++) {
-        const it = chat.items[i];
-        it.el = buildItem(it); frag.appendChild(it.el); updateItem(it);
-      }
-      chat.renderFrom = from;
-      b.remove();
-      inner.insertBefore(frag, inner.firstChild);
-      if (from > 0) inner.insertBefore(loadMoreButton(), inner.firstChild);
-      thread.scrollTop = prevTop + (thread.scrollHeight - prevH);
-    });
+  // ----- replay paging
+
+  // Index of the item that starts the last turn (the last user message);
+  // a history with no user message renders its last 40 items.
+  function lastTurnStart() {
+    for (let i = chat.items.length - 1; i >= 0; i--) if (chat.items[i].kind === 'user') return i;
+    return Math.max(0, chat.items.length - 40);
+  }
+  // Index where the n-th turn before item `idx` starts (0 when fewer exist).
+  function turnStartBefore(idx, n) {
+    for (let i = idx - 1; i >= 0; i--) if (chat.items[i].kind === 'user' && --n === 0) return i;
+    return 0;
+  }
+  function hiddenTurns() {
+    let n = 0;
+    for (let i = 0; i < chat.renderFrom; i++) if (chat.items[i].kind === 'user') n++;
+    return n;
+  }
+  // Build items [from, to) off-DOM into frag; markdown runs only for these.
+  function buildRange(from, to, frag) {
+    const els = [];
+    for (let i = from; i < to; i++) {
+      const it = chat.items[i];
+      it.el = buildItem(it);
+      updateItem(it, true);
+      frag.appendChild(it.el);
+      els.push(it.el);
+    }
+    return els;
+  }
+  function loadMoreRow() {
+    const b = el('button', 'load-more');
+    b.type = 'button';
+    const n = hiddenTurns();
+    b.innerHTML = 'Load earlier messages' + (n ? ' <small>' + n + (n === 1 ? ' turn' : ' turns') + '</small>' : '');
+    b.addEventListener('click', loadEarlier);
+    chat.moreEl = b;
     return b;
   }
+  // Render the previous TURN_PAGE turns above the current ones, keeping the
+  // message under the finger where it was.
+  function loadEarlier() {
+    if (chat.loadingMore || chat.renderFrom <= 0) return;
+    chat.loadingMore = true;
+    requestAnimationFrame(() => {
+      const from = turnStartBefore(chat.renderFrom, TURN_PAGE);
+      const frag = document.createDocumentFragment();
+      const els = buildRange(from, chat.renderFrom, frag);
+      chat.renderFrom = from;
+      const old = chat.moreEl;
+      if (from > 0) frag.insertBefore(loadMoreRow(), frag.firstChild); else chat.moreEl = null;
+      const anchor = old ? old.nextSibling : inner.firstChild;
+      const prevTop = anchor ? anchor.getBoundingClientRect().top : 0;
+      if (old) old.remove();
+      inner.insertBefore(frag, anchor);
+      if (anchor) thread.scrollTop += anchor.getBoundingClientRect().top - prevTop;
+      markHSAll(els);
+      chat.loadingMore = false;
+    });
+  }
+  // Auto-load when the reader scrolls near the top (only after a real
+  // touch or wheel, so a short last turn does not cascade through history).
+  function maybeLoadEarlier() {
+    if (chat.userScrolled && chat.renderFrom > 0 && !chat.loadingMore && !chat.replaying && thread.scrollTop < 400) loadEarlier();
+  }
+  for (const ev of ['touchstart', 'wheel']) thread.addEventListener(ev, () => { chat.userScrolled = true; }, { passive: true });
+  thread.addEventListener('scroll', maybeLoadEarlier, { passive: true });
+
   function renderTyping() {
     let t = $('typing');
     const last = chat.items[chat.items.length - 1];
@@ -910,7 +1006,7 @@
     return d;
   }
 
-  function updateItem(it) {
+  function updateItem(it, noHS) {
     const d = it.el;
     if (!d) return;
     switch (it.kind) {
@@ -962,7 +1058,7 @@
       case 'err': d.textContent = '⚠ ' + it.text; break;
       default: d.textContent = it.text;
     }
-    if (it.kind !== 'user' && it.kind !== 'plan') markHS(d);
+    if (!noHS && it.kind !== 'user' && it.kind !== 'plan') markHS(d);
   }
 
   // Mark elements that really overflow horizontally so CSS lets them pan.
@@ -971,6 +1067,16 @@
     if (!root) return;
     const els = root.matches && root.matches(HS_SEL) ? [root, ...root.querySelectorAll(HS_SEL)] : root.querySelectorAll(HS_SEL);
     for (const e of els) e.classList.toggle('hs', e.scrollWidth > e.clientWidth + 2);
+  }
+  // markHS for many freshly inserted items: all layout reads, then writes.
+  function markHSAll(roots) {
+    const hits = [];
+    for (const r of roots) {
+      const it = r._item;
+      if (it && (it.kind === 'user' || it.kind === 'plan')) continue;
+      for (const e of r.querySelectorAll(HS_SEL)) hits.push([e, e.scrollWidth > e.clientWidth + 2]);
+    }
+    for (const [e, on] of hits) if (on) e.classList.add('hs');
   }
 
   function toolTitle(it) {
@@ -2214,6 +2320,7 @@
 
   function hhResetActions(it) {
     $('hp-warn').hidden = true;
+    $('hp-keep').hidden = true;
     $('hp-progress').hidden = true;
     const note = $('hp-note');
     const btn = $('hp-resume');
@@ -2274,11 +2381,19 @@
     $('hp-progress-text').textContent = text;
   }
 
-  function hhGoLive(pid) {
+  // resuming: the session was just resumed and is still loading in Emacs;
+  // the chat then waits for the end of the loaded history before rendering.
+  function hhGoLive(pid, resuming) {
+    if (resuming) pendingResumePid = pid;
     closeSheetNow();
     navigate({ view: 'chat', pid });
   }
 
+  // Resume, then open the chat as soon as the session's socket shows up in
+  // api/sessions (the chat itself shows the replay loading). A long history
+  // can take Emacs a while, so after RESUME_POLL_MAX we ask instead of
+  // giving up: Keep waiting restarts the clock.
+  const RESUME_POLL_MAX = 90000;
   async function hhResume(force) {
     const it = hh.cur;
     if (!it || it.agent !== 'hermes') return;
@@ -2292,9 +2407,11 @@
       return;
     }
     $('hp-warn').hidden = true;
+    $('hp-keep').hidden = true;
     const btn = $('hp-resume');
     btn.disabled = true;
     const seq = ++hh.resumeSeq;
+    hh.resumeT0 = Date.now();
     hhProgress('Opening in Emacs…');
     let r;
     try {
@@ -2307,23 +2424,37 @@
     }
     if (seq !== hh.resumeSeq) return;
     if (r.live && r.pid) { hhGoLive(r.pid); return; }
-    const t0 = Date.now();
+    hhPoll(it, seq, Date.now());
+  }
+  function hhPoll(it, seq, t0) {
     const poll = async () => {
       if (seq !== hh.resumeSeq) return;
       await refreshSessions();
       if (seq !== hh.resumeSeq) return;
       const s = hhLiveSession(it);
-      if (s) { hhProgress('Live. Opening chat…', true); hhGoLive(s.pid); hhLoad(true); return; }
-      const secs = Math.round((Date.now() - t0) / 1000);
-      if (secs < 60) {
-        hhProgress('Opening in Emacs… loading the session (' + secs + ' s)');
-        setTimeout(poll, 1500);
+      if (s) {
+        hhProgress('Loading latest messages…');
+        hhGoLive(s.pid, true);
+        hhLoad(true);
+        return;
+      }
+      const waited = Date.now() - t0;
+      const secs = Math.round((Date.now() - hh.resumeT0) / 1000);
+      if (waited < RESUME_POLL_MAX) {
+        hhProgress('Opening in Emacs…' + (secs >= 3 ? ' (' + secs + ' s)' : ''));
+        setTimeout(poll, 1000);
       } else {
-        hhProgress('Not live after 60 s. The buffer may still be loading in Emacs; check there, or try again.', true);
-        btn.disabled = false;
+        hhProgress('Not live after ' + secs + ' s. Long sessions can take Emacs a while to load; check the buffer there, or keep waiting.', true);
+        $('hp-keep').hidden = false;
+        $('hp-keep').onclick = () => {
+          $('hp-keep').hidden = true;
+          hhProgress('Opening in Emacs… (' + secs + ' s)');
+          hhPoll(it, seq, Date.now());
+        };
+        $('hp-resume').disabled = false;
       }
     };
-    setTimeout(poll, 1200);
+    setTimeout(poll, 800);
   }
   $('hp-resume').addEventListener('click', () => hhResume(false));
   $('hp-warn-go').addEventListener('click', () => hhResume(true));
