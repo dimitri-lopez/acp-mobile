@@ -377,3 +377,13 @@ func TestAlertText(t *testing.T) {
 		t.Errorf("body = %q", a.body)
 	}
 }
+
+// TestNtfyLive sends one real push; run only with ACP_MOBILE_NTFY_LIVE=1.
+func TestNtfyLive(t *testing.T) {
+	if os.Getenv("ACP_MOBILE_NTFY_LIVE") != "1" {
+		t.Skip("set ACP_MOBILE_NTFY_LIVE=1 to send a real test push")
+	}
+	if err := ntfySend("acp-mobile usage test", "Test push from the acp-mobile usage branch. Real alerts read like: Claude NEU 5-hour at 41%.", 2); err != nil {
+		t.Fatal(err)
+	}
+}

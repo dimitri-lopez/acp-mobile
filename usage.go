@@ -198,6 +198,9 @@ const (
 	historyKeep  = 48 * time.Hour
 	rateLookback = time.Hour
 	rateMinSpan  = 10 * time.Minute
+	// windowMinSpan: the whole-window average (used until an hour of
+	// samples exists) needs this much of the window behind it.
+	windowMinSpan = 30 * time.Minute
 )
 
 // burnRate is the %/hour over the last hour of samples inside the current
@@ -245,8 +248,8 @@ func project(l *usageLimit, samples []usageSample, now time.Time) {
 	src := "1h"
 	if !ok {
 		elapsed := time.Duration(now.UnixMilli()-start) * time.Millisecond
-		if elapsed < rateMinSpan {
-			return
+		if elapsed < windowMinSpan {
+			return // too early in the window for an average to mean much
 		}
 		rate, src = l.Pct/elapsed.Hours(), "window"
 	}
