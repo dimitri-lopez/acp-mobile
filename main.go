@@ -481,6 +481,9 @@ type sessionInfo struct {
 	State        string `json:"state,omitempty"` // "permission", "working", "idle"
 	LastUser     string `json:"lastUser,omitempty"`
 	LastAgent    string `json:"lastAgent,omitempty"`
+	// Resuming: matched to a pending api/resume before its replay names the
+	// session (see matchPendingResumes); the history is still loading.
+	Resuming bool `json:"resuming,omitempty"`
 }
 
 func handleSessions(w http.ResponseWriter, r *http.Request) {
@@ -492,6 +495,7 @@ func handleSessions(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
 	defer cancel()
 	sessions := probeAll(ctx)
+	matchPendingResumes(r.Context(), sessions)
 	rememberLive(sessions)
 
 	w.Header().Set("Content-Type", "application/json")

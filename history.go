@@ -418,6 +418,100 @@ func liveSessionPids(ctx context.Context, maxAge time.Duration) map[string]int {
 	return m
 }
 
+// --- pending resumes ---
+//
+// A resumed session's socket appears (with its buffer name) within a few
+// hundred ms, but its session id only shows up once Hermes has started and
+// begun streaming the loaded history, seconds later. To let the phone open
+// the chat at once, api/sessions matches socket and id through Emacs while a
+// resume is pending: the buffer that is resuming id (agent-shell's session
+// id, or the strict-resume mark set by dl/agent-session-ensure) names the
+// socket.
+
+const pendingResumeTTL = 3 * time.Minute
+
+var (
+	pendingMu      sync.Mutex
+	pendingResumes = map[string]time.Time{}
+)
+
+func notePendingResume(id string) {
+	pendingMu.Lock()
+	pendingResumes[id] = time.Now()
+	pendingMu.Unlock()
+}
+
+// resumeBufferElisp returns the name of the agent-shell buffer resuming id, or nil.
+func resumeBufferElisp(id string) string {
+	return fmt.Sprintf(`(let ((id %s))
+  (and (fboundp 'agent-shell-buffers)
+       (seq-some (lambda (b)
+                   (with-current-buffer b
+                     (and (or (equal (map-nested-elt agent-shell--state '(:session :id)) id)
+                              (and (boundp 'agent-shell-links--strict-resume-session-id)
+                                   (equal agent-shell-links--strict-resume-session-id id)))
+                          (buffer-name b))))
+                 (agent-shell-buffers))))`, elispString(id))
+}
+
+// matchPendingResumes fills in SessionID (and Resuming) for the socket of a
+// session still loading after api/resume. Sessions whose id is already known
+// clear their pending entry; Emacs is asked only while an unnamed socket and
+// a pending resume both exist.
+func matchPendingResumes(ctx context.Context, infos []sessionInfo) {
+	pendingMu.Lock()
+	var ids []string
+	for id, at := range pendingResumes {
+		if time.Since(at) > pendingResumeTTL {
+			delete(pendingResumes, id)
+			continue
+		}
+		found := false
+		for _, s := range infos {
+			if s.SessionID == id {
+				found = true
+				break
+			}
+		}
+		if found {
+			delete(pendingResumes, id)
+		} else {
+			ids = append(ids, id)
+		}
+	}
+	pendingMu.Unlock()
+	if len(ids) == 0 {
+		return
+	}
+	unnamed := map[string]int{}
+	for i, s := range infos {
+		if s.SessionID == "" && s.BufferName != "" {
+			unnamed[s.BufferName] = i
+		}
+	}
+	if len(unnamed) == 0 {
+		return
+	}
+	sort.Strings(ids)
+	for _, id := range ids {
+		ectx, cancel := context.WithTimeout(ctx, 1500*time.Millisecond)
+		out, err := runEmacs(ectx, resumeBufferElisp(id))
+		cancel()
+		if err != nil {
+			return
+		}
+		name, err := strconv.Unquote(strings.TrimSpace(string(out)))
+		if err != nil {
+			continue
+		}
+		if i, ok := unnamed[name]; ok {
+			infos[i].SessionID = id
+			infos[i].Resuming = true
+			delete(unnamed, name)
+		}
+	}
+}
+
 // --- omp history (p14s backup, read-only) ---
 
 type ompRoot struct{ Dir, Profile string }
@@ -896,5 +990,6 @@ func handleResume(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusBadGateway, fmt.Sprintf("%v: %s", err, strings.TrimSpace(string(out))))
 		return
 	}
+	notePendingResume(req.ID)
 	writeJSON(w, map[string]interface{}{"ok": true, "id": req.ID, "cwd": dir})
 }

@@ -397,3 +397,55 @@ func TestSummarizeReplayResumedSessionIsIdle(t *testing.T) {
 		t.Fatalf("state = %q, lastAgent = %q", info.State, info.LastAgent)
 	}
 }
+
+func TestMatchPendingResumes(t *testing.T) {
+	pendingMu.Lock()
+	pendingResumes = map[string]time.Time{}
+	pendingMu.Unlock()
+	calls := 0
+	stubEmacs(t, func(e string) (string, error) {
+		calls++
+		if strings.Contains(e, `"local-abc"`) {
+			return `"Hermes Agent @ x"`, nil
+		}
+		return "nil", nil
+	})
+	infos := []sessionInfo{{Pid: 1, BufferName: "Hermes Agent @ x"}, {Pid: 2, SessionID: "other", BufferName: "B"}}
+
+	// No pending resume: Emacs is not asked.
+	matchPendingResumes(context.Background(), infos)
+	if calls != 0 || infos[0].SessionID != "" {
+		t.Fatalf("matched without a pending resume: %+v (%d calls)", infos[0], calls)
+	}
+
+	notePendingResume("local-abc")
+	notePendingResume("local-zzz")
+	matchPendingResumes(context.Background(), infos)
+	if infos[0].SessionID != "local-abc" || !infos[0].Resuming || infos[1].SessionID != "other" {
+		t.Fatalf("not matched: %+v %+v", infos[0], infos[1])
+	}
+
+	// Once the replay names the session, the pending entry goes away.
+	calls = 0
+	matchPendingResumes(context.Background(), []sessionInfo{{Pid: 1, SessionID: "local-abc"}, {Pid: 3, BufferName: "C"}})
+	pendingMu.Lock()
+	_, abc := pendingResumes["local-abc"]
+	_, zzz := pendingResumes["local-zzz"]
+	pendingMu.Unlock()
+	if abc || !zzz || calls != 1 {
+		t.Errorf("pending after match: abc=%v zzz=%v calls=%d", abc, zzz, calls)
+	}
+
+	// Expired entries are dropped without asking Emacs.
+	pendingMu.Lock()
+	pendingResumes["local-zzz"] = time.Now().Add(-pendingResumeTTL - time.Second)
+	pendingMu.Unlock()
+	calls = 0
+	matchPendingResumes(context.Background(), []sessionInfo{{Pid: 3, BufferName: "C"}})
+	if calls != 0 {
+		t.Errorf("asked Emacs for an expired resume")
+	}
+	if e := resumeBufferElisp(`a"b`); !strings.Contains(e, `"a\"b"`) || !strings.Contains(e, "agent-shell-links--strict-resume-session-id") {
+		t.Errorf("resumeBufferElisp = %s", e)
+	}
+}
