@@ -1,0 +1,190 @@
+{
+  "generatedAt": 1797615822953,
+  "reports": [
+    {
+      "provider": "anthropic",
+      "fetchedAt": 1797615744146,
+      "limits": [
+        {
+          "id": "anthropic:5h",
+          "label": "Claude 5 Hour",
+          "scope": {
+            "provider": "anthropic",
+            "windowId": "5h",
+            "shared": true
+          },
+          "window": {
+            "id": "5h",
+            "label": "5 Hour",
+            "durationMs": 18000000,
+            "resetsAt": 1797633000000
+          },
+          "amount": {
+            "used": 11,
+            "limit": 100,
+            "remaining": 89,
+            "usedFraction": 0.11,
+            "remainingFraction": 0.89,
+            "unit": "percent"
+          },
+          "status": "ok"
+        },
+        {
+          "id": "anthropic:7d",
+          "label": "Claude 7 Day",
+          "scope": {
+            "provider": "anthropic",
+            "windowId": "7d",
+            "shared": true
+          },
+          "window": {
+            "id": "7d",
+            "label": "7 Day",
+            "durationMs": 604800000,
+            "resetsAt": 1797883200000
+          },
+          "amount": {
+            "used": 28,
+            "limit": 100,
+            "remaining": 72,
+            "usedFraction": 0.28,
+            "remainingFraction": 0.72,
+            "unit": "percent"
+          },
+          "status": "ok"
+        }
+      ],
+      "metadata": {
+        "endpoint": "https://api.anthropic.com/api/oauth/usage",
+        "accountId": "00000000-0000-0000-0000-000000000000",
+        "email": "redacted@example.com",
+        "orgId": "00000000-0000-0000-0000-000000000000",
+        "orgName": "redacted"
+      },
+      "resetCredits": {
+        "availableCount": 0,
+        "redeemableCount": 0,
+        "eligible": false,
+        "reason": "not_at_wall",
+        "credits": []
+      }
+    },
+    {
+      "provider": "opencode-go",
+      "fetchedAt": 1797615744031,
+      "limits": [
+        {
+          "id": "rolling-5h",
+          "label": "5 Hour limit",
+          "scope": {
+            "provider": "opencode-go",
+            "windowId": "5h",
+            "shared": true
+          },
+          "window": {
+            "id": "5h",
+            "label": "5 Hour",
+            "resetsAt": 1797633743998,
+            "durationMs": 18000000
+          },
+          "amount": {
+            "used": 0,
+            "usedFraction": 0,
+            "remainingFraction": 1,
+            "unit": "percent"
+          },
+          "status": "ok"
+        },
+        {
+          "id": "weekly",
+          "label": "Weekly limit",
+          "scope": {
+            "provider": "opencode-go",
+            "windowId": "7d",
+            "shared": true
+          },
+          "window": {
+            "id": "7d",
+            "label": "Weekly",
+            "resetsAt": 1797811200000,
+            "durationMs": 604800000
+          },
+          "amount": {
+            "used": 4,
+            "usedFraction": 0.04,
+            "remainingFraction": 0.96,
+            "unit": "percent"
+          },
+          "status": "ok"
+        },
+        {
+          "id": "monthly",
+          "label": "Monthly limit",
+          "scope": {
+            "provider": "opencode-go",
+            "windowId": "monthly",
+            "shared": true
+          },
+          "window": {
+            "id": "monthly",
+            "label": "Monthly",
+            "resetsAt": 1798309857000
+          },
+          "amount": {
+            "used": 5,
+            "usedFraction": 0.05,
+            "remainingFraction": 0.95,
+            "unit": "percent"
+          },
+          "status": "ok"
+        }
+      ],
+      "metadata": {
+        "planType": "OpenCode Go",
+        "endpoint": "https://opencode.ai/zen/go/v1/usage"
+      }
+    }
+  ],
+  "accountsWithoutUsage": [],
+  "disabledCredentials": [],
+  "capacity": {
+    "anthropic": [
+      {
+        "window": "5h",
+        "durationMs": 18000000,
+        "accounts": 1,
+        "usedAccounts": 0.11,
+        "remainingAccounts": 0.89
+      },
+      {
+        "window": "7d",
+        "durationMs": 604800000,
+        "accounts": 1,
+        "usedAccounts": 0.28,
+        "remainingAccounts": 0.72
+      }
+    ],
+    "opencode-go": [
+      {
+        "window": "5h",
+        "durationMs": 18000000,
+        "accounts": 1,
+        "usedAccounts": 0,
+        "remainingAccounts": 1
+      },
+      {
+        "window": "7d",
+        "durationMs": 604800000,
+        "accounts": 1,
+        "usedAccounts": 0.04,
+        "remainingAccounts": 0.96
+      },
+      {
+        "window": "Monthly",
+        "accounts": 1,
+        "usedAccounts": 0.05,
+        "remainingAccounts": 0.95
+      }
+    ]
+  }
+}

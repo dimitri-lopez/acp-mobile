@@ -255,6 +255,8 @@ func main() {
 	mux.HandleFunc("/api/file", handleFile)
 	mux.HandleFunc("/files/list", handleFileList)
 	mux.HandleFunc("/files/read", handleFileRead)
+	registerUsageRoutes(mux)
+	startUsage()
 
 	// CSRF protection via Sec-Fetch-Site headers
 	cop := http.NewCrossOriginProtection()
