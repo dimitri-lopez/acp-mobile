@@ -1,0 +1,47 @@
+#+title: Overnight: Home, History and Resume
+
+* What works
+The dashboard is now the Home screen: Needs you, then Live (the existing tree, now under a =Live= header), then History.
+
+History lists every past Hermes session from =~/.hermes/state.db= (opened read-only: ~mode=ro~ plus =query_only=), newest first, grouped by agent (Hermes, then =omp · p14s=) and by day (Today, Yesterday, This week, Older), with infinite scroll in pages of 30.
+
+Each row shows the title (falling back to the first user message), a source chip (Discord, Emacs, CLI, Desktop), the last reply or the search hit, a relative time, a green dot when the session is live in acp-mobile right now, and an amber dot when its Discord thread was active in the last 30 minutes.
+
+Search (the pill above the list) runs Hermes's own FTS5 index over user and assistant message text, plus a title match, and shows the matching passage with the hit highlighted; =pomegranate=, =Recensa=, =yoga= and =acp-mobile history= all return the right threads in 10 to 100 ms.
+
+Tapping a row opens a bottom sheet with the last 12 user and assistant messages, rendered by the existing markdown renderer, plus =Resume in Emacs= and =Copy id=.
+
+Resume opens an agent-shell buffer in the daemon through your own =dl/agent-session-ensure= (strict resume, background, reuses a buffer that already has the session), so it runs under acp-multiplex; the sheet shows =Opening in Emacs…= and the app jumps into the live chat once =/api/sessions= reports that session id. Tested end to end on a throwaway session: live after 9 s, and the chat replayed the old exchange.
+
+If the session is already live, the button reads =Open live chat= and goes straight there; a Discord thread active in the last 30 minutes asks first: "This Discord thread was active N min ago; resuming from two places can split its history. Resume anyway?" (tested on the thread active tonight: the confirmation appeared and no resume request was sent).
+
+omp sessions from the p14s backup (=~/Dropbox/agent-sessions/p14s/omp-neu= and =omp-personal=, 32 top-level sessions, subagent files skipped) are listed and previewable; Resume is disabled with the note "resume via p14s: coming next".
+
+* How to try it
+Build and run it on a spare port; nothing else is running now:
+#+begin_src sh
+cd ~/src/acp-mobile-home && nix shell nixpkgs#go -c sh -c 'CGO_ENABLED=0 go build -o ~/.acp-mobile-home-test/acp-mobile .'
+systemd-run --user --unit acp-mobile-home-test --collect -E ACP_MOBILE_STATE_DIR=$HOME/.acp-mobile-home-test -E ACP_MOBILE_DEV_WEB=$HOME/src/acp-mobile-home/web -E XDG_RUNTIME_DIR=/run/user/1000 -E ACP_MOBILE_LOCAL_ONLY=1 -E PATH=$HOME/.nix-profile/bin:/run/current-system/sw/bin:/run/wrappers/bin:/etc/profiles/per-user/dimitril/bin $HOME/.acp-mobile-home-test/acp-mobile 8093
+cat ~/.acp-mobile-home-test/link   # open this, or tunnel 8093
+#+end_src
+To put it on the phone, merge branch =home= into the β test instance as usual; ~ACP_MOBILE_LOCAL_ONLY=1~ is new and keeps a test instance off the tailnet.
+
+API: ~GET /api/history?q=&limit=&offset=&all=1&agent=hermes|omp~, ~GET /api/history/preview?id=~, =POST /api/resume {"id": ...}=; ids are checked against =^(\d{8}_\d{6}_[0-9a-f]{4,16}|local-[0-9a-f]{16,64})$= before anything reaches Emacs.
+
+* What changed besides the new screen
+Spawn and resume now =(require 'agent-shell)= first: in a fresh daemon Doom has not loaded agent-shell yet, so =agent-shell-start= was void and both failed silently (=*Messages*= showed =void-function agent-shell-start=). New agent from the phone was broken the same way until agent-shell got loaded by hand.
+
+A resumed session replays its history without a =turn_complete=, so the dashboard and chat showed it as working forever; =available_commands_update= (sent after new, load and resume) now ends the replayed turn.
+
+=/api/sessions= also takes the session id from replayed =session/update= notifications, because a resume answer carries none.
+
+* Known issues
+- The nix package's =vendorHash= must be updated: the branch adds =modernc.org/sqlite= (pure Go, works with ~CGO_ENABLED=0~).
+- omp cwd comes from the session header; for files without one it is guessed from the directory name, where dashes are ambiguous.
+- Some Hermes messages are stored on a single line, so their lists render as one paragraph in the preview; this is the stored text, not the renderer.
+- Live dots in History come from the last =/api/sessions= probe (cached 15 s); the page also refreshes them on every dashboard poll.
+- The throwaway test session (=local-aa345b3c…=, "This is a throwaway test session…", chip CLI) stays in History; agent-shell also wrote its transcript to =~/Dropbox/agent-transcripts/2026-12-18-03-28-14-hermes-6379.org=. Both are safe to delete.
+- The =Manifest: Syntax error= console line predates this branch.
+
+* Screenshots
+=~/.hermes/cache/scratch/home-history.png=: Home in both themes at 412 px, History scrolled into the omp group, search, preview, omp preview, the Discord warning, resume progress, the live chat after resume, Home with the resumed session live, and Home at 1024 px. Single shots are in =~/.hermes/cache/scratch/hh-shots/=.
