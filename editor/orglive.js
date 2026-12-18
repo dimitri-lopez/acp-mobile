@@ -383,10 +383,14 @@ function mark(cls, attrs) {
   return d;
 }
 const lineCache = new Map();
-function lineDeco(cls, d) {
-  const key = cls + '|' + d;
+function lineDeco(cls, d, li) {
+  const key = cls + '|' + d + '|' + li;
   let x = lineCache.get(key);
-  if (!x) { x = Decoration.line({ class: cls, attributes: d ? { style: '--d:' + d } : undefined }); lineCache.set(key, x); }
+  if (!x) {
+    const style = (d ? '--d:' + d + ';' : '') + (li ? '--li:' + li + 'em;' : '');
+    x = Decoration.line({ class: cls, attributes: style ? { style } : undefined });
+    lineCache.set(key, x);
+  }
   return x;
 }
 
@@ -530,7 +534,17 @@ function decorateLine(line, inf, raw, out, opts) {
   }
   if ((k === K.QUOTE && inf.extra[n]) || ((k === K.BEGIN || k === K.END) && inf.extra[n])) cls += ' cm-o-qblk';
   if (raw) cls += ' cm-o-raw';
-  out.push(lineDeco(cls, d).range(from));
+  // List items get a hanging indent so wrapped lines align with the text.
+  let li = 0;
+  if (k === K.TEXT) {
+    const lm = (md ? LIST_MD : LIST_ORG).exec(text);
+    if (lm) {
+      li = lm[1].length * 0.27 + (/^[-+*]$/.test(lm[2]) ? 0.9 : lm[2].length * 0.42 + 0.22) + (lm[4] ? 1.5 : 0);
+      li = Math.round(li * 20) / 20;
+      cls += ' cm-o-li';
+    }
+  }
+  out.push(lineDeco(cls, d, li).range(from));
   // CodeMirror samples short plain-text lines (≤ 20 chars, no marks) to
   // estimate the height of every unrendered line. Headings, code, tables and
   // meta lines use other fonts and sizes, and sampling them made the height

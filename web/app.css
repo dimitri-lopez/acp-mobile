@@ -726,7 +726,8 @@ svg { width: 22px; height: 22px; flex: none; }
 .orgview .cm-line.cm-o-key, .orgview .cm-line.cm-o-drawer, .orgview .cm-line.cm-o-comment { font: 400 12px/1.7 var(--font-mono); color: var(--faint); }
 .orgview .cm-o-plan { font: 400 .68em var(--font-mono); color: var(--faint); text-transform: lowercase; }
 /* Lists */
-.orgview .cm-o-bullet { color: var(--faint); }
+.orgview .cm-line.cm-o-li { padding-left: calc(var(--ed-pad) + var(--d, 0) * var(--ed-ind) + var(--li, 0em)); text-indent: calc(-1 * var(--li, 0em)); }
+.orgview .cm-o-bullet { color: var(--faint); display: inline-block; width: .65em; text-indent: 0; }
 .orgview .cm-o-num { color: var(--faint); font-variant-numeric: tabular-nums; }
 .orgview .cm-o-box { display: inline-block; box-sizing: border-box; width: .8em; height: .8em; margin: 0 .4em 0 .05em; vertical-align: -.05em;
   border: 1.6px solid var(--accent); border-radius: 4px; cursor: pointer; position: relative; }
