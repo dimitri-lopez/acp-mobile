@@ -1,69 +1,22 @@
-// entry.js — the CodeMirror 6 bundle behind acp-mobile's editor view.
+// entry.js — the CodeMirror 6 bundle behind acp-mobile's org view.
 // Built into web/vendor/codemirror.bundle.js by scripts/build-editor.sh and
-// exposed as window.AcpEditor. Colours come from the app's CSS variables.
+// exposed as window.AcpEditor. One view reads and edits: org/markdown are
+// rendered in place (orglive.js) and the line under the caret shows its raw
+// text. Every colour, size and font is a CSS variable from app.css (the
+// "org view" section), so themes restyle it without a rebuild.
 import { EditorView, keymap, drawSelection, highlightActiveLine, placeholder } from '@codemirror/view';
 import { EditorState, Compartment } from '@codemirror/state';
 import { defaultKeymap, history, historyKeymap, undo, redo, indentWithTab } from '@codemirror/commands';
-import { StreamLanguage, syntaxHighlighting, HighlightStyle, indentUnit } from '@codemirror/language';
+import { indentUnit, foldAll, unfoldAll, foldKeymap } from '@codemirror/language';
 import { search, searchKeymap, openSearchPanel } from '@codemirror/search';
-import { markdown } from '@codemirror/lang-markdown';
-import { tags as t } from '@lezer/highlight';
-
-// Minimal org highlighting: headings by level, keywords, comments, blocks.
-const org = StreamLanguage.define({
-  name: 'org',
-  startState: () => ({ block: false }),
-  token(stream, st) {
-    if (stream.sol()) {
-      if (st.block) {
-        if (stream.match(/^\s*#\+end_\w+/i)) { st.block = false; stream.skipToEnd(); return 'meta'; }
-        stream.skipToEnd(); return 'monospace';
-      }
-      if (stream.match(/^\s*#\+begin_\w+/i)) { st.block = true; stream.skipToEnd(); return 'meta'; }
-      const h = stream.match(/^(\*+)\s/);
-      if (h) {
-        const lvl = h[1].length;
-        stream.skipToEnd();
-        return lvl === 1 ? 'heading1' : lvl === 2 ? 'heading2' : lvl === 3 ? 'heading3' : 'heading4';
-      }
-      if (stream.match(/^\s*#\+\w+:/)) { stream.skipToEnd(); return 'meta'; }
-      if (stream.match(/^\s*#(\s|$)/)) { stream.skipToEnd(); return 'comment'; }
-      if (stream.match(/^\s*:\w+:/)) { stream.skipToEnd(); return 'meta'; }
-    }
-    if (stream.match(/^\[\[[^\]]*\](\[[^\]]*\])?\]/)) return 'link';
-    if (stream.match(/^[<\[]\d{4}-\d\d-\d\d[^>\]\n]*[>\]]/)) return 'string';
-    if (stream.match(/^~[^~\n]+~/) || stream.match(/^=[^=\n]+=/)) return 'monospace';
-    stream.next();
-    stream.eatWhile(/[^\[<~=\s]/);
-    return null;
-  },
-  tokenTable: {
-    heading1: t.heading1, heading2: t.heading2, heading3: t.heading3, heading4: t.heading4,
-    meta: t.meta, comment: t.comment, link: t.link, string: t.string, monospace: t.monospace,
-  },
-});
-
-// Every colour, size and font is a CSS custom property from app.css
-// (--ed-*, --font-mono), so themes restyle the editor without a rebuild.
-const hl = HighlightStyle.define([
-  { tag: t.heading1, color: 'var(--ed-h1)', fontWeight: '700' },
-  { tag: t.heading2, color: 'var(--ed-h2)', fontWeight: '700' },
-  { tag: t.heading3, color: 'var(--ed-h3)', fontWeight: '700' },
-  { tag: [t.heading4, t.heading5, t.heading6, t.heading], color: 'var(--ed-h4)', fontWeight: '700' },
-  { tag: [t.meta, t.comment, t.processingInstruction], color: 'var(--ed-meta)' },
-  { tag: [t.link, t.url], color: 'var(--ed-link)', textDecoration: 'underline' },
-  { tag: t.string, color: 'var(--ed-date)' },
-  { tag: t.monospace, color: 'var(--ed-code)' },
-  { tag: t.emphasis, fontStyle: 'italic' },
-  { tag: t.strong, fontWeight: '700' },
-  { tag: t.quote, color: 'var(--ed-quote)' },
-]);
+import { orgLive, headings, findAnchor, revealPos, toggleFoldAt, isMathLine, isVerbatimLine, forceRender, info, K } from './orglive.js';
+import { snippets, SNIPPETS } from './snippets.js';
 
 const theme = EditorView.theme({
-  '&': { height: '100%', backgroundColor: 'var(--ed-bg)', color: 'var(--ed-text)', fontSize: 'var(--ed-size)' },
-  '.cm-scroller': { fontFamily: 'var(--font-mono)', lineHeight: '1.55', overscrollBehavior: 'contain' },
-  '.cm-content': { padding: '10px 0 40vh', caretColor: 'var(--ed-caret)' },
-  '.cm-line': { padding: '0 12px' },
+  '&': { height: '100%', backgroundColor: 'var(--ed-bg)', color: 'var(--ed-text)' },
+  '.cm-scroller': { fontFamily: 'var(--ed-font)', fontSize: 'var(--ed-size)', lineHeight: '1.6', overscrollBehavior: 'contain' },
+  '.cm-content': { padding: '10px 0 45vh', caretColor: 'var(--ed-caret)' },
+  '.cm-line': { padding: '0 var(--ed-pad)' },
   '&.cm-focused': { outline: 'none' },
   '.cm-cursor, .cm-dropCursor': { borderLeftColor: 'var(--ed-caret)', borderLeftWidth: '2px' },
   '&.cm-focused .cm-selectionBackground, .cm-selectionBackground, ::selection': { backgroundColor: 'var(--ed-selection) !important' },
@@ -74,49 +27,79 @@ const theme = EditorView.theme({
   '.cm-searchMatch': { backgroundColor: 'var(--ed-search-match)' },
   '.cm-searchMatch-selected': { backgroundColor: 'var(--ed-search-current)' },
   '.cm-placeholder': { color: 'var(--faint)' },
+  '.cm-foldPlaceholder': { background: 'none', border: '0', color: 'var(--faint)' },
 }, { dark: true });
 
-function langFor(path) {
-  return /\.md$/i.test(path || '') ? markdown() : org;
-}
+const isMd = path => /\.(md|markdown)$/i.test(path || '');
 
-// create(parent, {doc, path, onChange, onSave}) → handle.
+// create(parent, {doc, path, readOnly, onChange, onSave, onLink(target, path),
+//                 resolveImage(target, path) → url|null, onSnippet(key, text)}) → handle
 function create(parent, opts) {
   opts = opts || {};
-  const lang = new Compartment();
-  const extensions = [
+  const lang = new Compartment(), ro = new Compartment();
+  let path = opts.path;
+  const roExt = r => [EditorState.readOnly.of(!!r), EditorView.editable.of(!r)];
+  const langExt = p => {
+    const md = isMd(p);
+    return [
+      // Class on .cm-editor via the facet: CodeMirror rewrites the class
+      // attribute on focus, so a classList.add would be lost.
+      EditorView.editorAttributes.of({ class: 'orgview ' + (md ? 'orgview-md' : 'orgview-org') }),
+      orgLive({ md, resolveImage: t => (opts.resolveImage ? opts.resolveImage(t, path) : null), onLink: t => opts.onLink && opts.onLink(t, path) }),
+      snippets({ md, isMathLine, isVerbatimLine, onExpand: opts.onSnippet }),
+    ];
+  };
+  const extensions = () => [
     history(),
     drawSelection(),
     highlightActiveLine(),
     EditorView.lineWrapping,
     indentUnit.of('  '),
     search({ top: true }),
-    syntaxHighlighting(hl),
     theme,
-    lang.of(langFor(opts.path)),
+    lang.of(langExt(path)),
+    ro.of(roExt(opts.readOnly)),
     placeholder('Empty file'),
     EditorView.contentAttributes.of({ autocapitalize: 'sentences', autocorrect: 'on', spellcheck: 'true' }),
     keymap.of([
       { key: 'Mod-s', preventDefault: true, run: () => { opts.onSave && opts.onSave(); return true; } },
-      indentWithTab, ...defaultKeymap, ...historyKeymap, ...searchKeymap,
+      { key: 'Tab', run: v => { // org-cycle on a heading, indent elsewhere
+        const line = v.state.doc.lineAt(v.state.selection.main.head);
+        const inf = info(v.state);
+        if (inf && inf.kind[line.number] === K.HEAD) return toggleFoldAt(v, line);
+        return false;
+      } },
+      indentWithTab, ...defaultKeymap, ...historyKeymap, ...foldKeymap, ...searchKeymap,
     ]),
     EditorView.updateListener.of(u => { if (u.docChanged && opts.onChange) opts.onChange(); }),
   ];
-  const view = new EditorView({ parent, state: EditorState.create({ doc: opts.doc || '', extensions }) });
+  const view = new EditorView({ parent, state: EditorState.create({ doc: opts.doc || '', extensions: extensions() }) });
   return {
     view,
     getText: () => view.state.doc.toString(),
     // setText replaces the whole document (history is reset for a new file).
-    setText(text, path) {
-      view.setState(EditorState.create({ doc: text || '', extensions }));
-      view.dispatch({ effects: lang.reconfigure(langFor(path)) });
+    setText(text, p) {
+      if (p) path = p;
+      view.setState(EditorState.create({ doc: text || '', extensions: extensions() }));
     },
+    setReadOnly: r => { opts.readOnly = !!r; view.dispatch({ effects: ro.reconfigure(roExt(r)) }); },
     focus: () => view.focus(),
     undo: () => undo(view),
     redo: () => redo(view),
     search: () => openSearchPanel(view),
+    foldAll: () => foldAll(view),
+    unfoldAll: () => unfoldAll(view),
+    headings: () => headings(view.state),
+    // jump(anchor | pos) → true when found; unfolds and scrolls it to the top.
+    jump(anchor) {
+      const pos = typeof anchor === 'number' ? anchor : findAnchor(view.state, anchor);
+      if (pos < 0) return false;
+      revealPos(view, pos);
+      return true;
+    },
+    rerender: () => view.dispatch({ effects: forceRender.of(null) }),
     destroy: () => view.destroy(),
   };
 }
 
-window.AcpEditor = { create };
+window.AcpEditor = { create, snippets: SNIPPETS };

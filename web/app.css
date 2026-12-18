@@ -692,6 +692,91 @@ svg { width: 22px; height: 22px; flex: none; }
 }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 
-/* Editor text uses the reading font, like the viewer, so switching views
-   doesn't jump between faces; org tables and code keep monospace in M2. */
-.editor-host .cm-editor .cm-scroller { font-family: var(--font-read); font-size: var(--read-size, 17px); line-height: 1.6; }
+/* ===================== org view (orgview branch) =====================
+   One CodeMirror view reads and edits .org/.md (editor/orglive.js). Lines
+   carry .cm-o-* classes and a --d (section depth) for org-indent; colours,
+   fonts and sizes come from the theme tokens only. */
+:root {
+  --ed-font: var(--font-prose);
+  --ed-size: var(--read-size, 17px);
+  --ed-pad: 16px;
+  --ed-ind: 18px;
+  --ed-block: var(--code-bg);
+}
+.editor-host .cm-editor { max-width: 760px; margin: 0 auto; width: 100%; }
+.orgview .cm-line { padding-left: calc(var(--ed-pad) + var(--d, 0) * var(--ed-ind)); }
+.orgview .cm-line.cm-o-raw { }
+/* Headings: ◇ replaces the stars, level colours from the theme */
+.orgview .cm-line.cm-o-h { font-family: var(--font-ui); font-weight: 600; line-height: 1.35; padding-top: .55em; padding-bottom: .15em; }
+.orgview .cm-line.cm-o-h1 { font-size: 1.18em; color: var(--h1); }
+.orgview .cm-line.cm-o-h2 { font-size: 1.07em; color: var(--h2); font-weight: 550; }
+.orgview .cm-line.cm-o-h3 { font-size: 1em; color: var(--h3); font-weight: 550; }
+.orgview .cm-line.cm-o-h4 { font-size: .97em; color: var(--muted); font-weight: 550; }
+.orgview .cm-line.cm-o-done { color: var(--faint); }
+.orgview .cm-o-star { display: inline-block; width: var(--ed-ind); color: var(--faint); font: 400 .78em var(--font-mono); cursor: pointer; vertical-align: .08em; }
+.orgview .cm-o-ell, .orgview .cm-foldPlaceholder { color: var(--faint); font: 400 .72em var(--font-mono); cursor: pointer; padding: 0 .3em; }
+.orgview .cm-o-kw { font: 700 10px/1.7 var(--font-mono); letter-spacing: .06em; padding: 1px .55em; border-radius: 5px; color: var(--bg); background: var(--danger); vertical-align: .18em; }
+.orgview .cm-o-kw-NEXT, .orgview .cm-o-kw-STRT, .orgview .cm-o-kw-WAIT, .orgview .cm-o-kw-WAITING, .orgview .cm-o-kw-HOLD { background: var(--spark); }
+.orgview .cm-o-kwdone { background: none; color: var(--faint); box-shadow: inset 0 0 0 1px var(--faint); }
+.orgview .cm-o-prio { font: 600 .7em var(--font-mono); color: var(--warn); }
+.orgview .cm-o-tags { float: right; margin-top: .35em; display: inline-flex; gap: 4px; }
+.orgview .cm-o-tags > span { font: 400 11px/1.6 var(--font-mono); color: var(--faint); border: 1px solid var(--rim); border-radius: 6px; padding: 0 .45em; }
+/* Title, keywords, drawers, comments */
+.orgview .cm-line.cm-o-title { font: 600 1.45em/1.25 var(--font-prose); color: var(--h1); padding-top: .3em; padding-bottom: .2em; }
+.orgview .cm-line.cm-o-key, .orgview .cm-line.cm-o-drawer, .orgview .cm-line.cm-o-comment { font: 400 12px/1.7 var(--font-mono); color: var(--faint); }
+.orgview .cm-o-plan { font: 400 .68em var(--font-mono); color: var(--faint); text-transform: lowercase; }
+/* Lists */
+.orgview .cm-o-bullet { color: var(--faint); }
+.orgview .cm-o-num { color: var(--faint); font-variant-numeric: tabular-nums; }
+.orgview .cm-o-box { display: inline-block; box-sizing: border-box; width: .8em; height: .8em; margin: 0 .4em 0 .05em; vertical-align: -.05em;
+  border: 1.6px solid var(--accent); border-radius: 4px; cursor: pointer; position: relative; }
+.orgview .cm-o-box.on { background: var(--accent); }
+.orgview .cm-o-box.on::after { content: ""; position: absolute; left: 30%; top: 8%; width: 28%; height: 55%; border: solid var(--bg); border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.orgview .cm-o-box[data-state="-"]::after { content: ""; position: absolute; left: 20%; right: 20%; top: 42%; height: 2px; background: var(--accent); }
+.orgview .cm-o-checked { color: var(--faint); text-decoration: line-through; text-decoration-color: var(--rim); }
+.orgview .cm-o-dt { font-weight: 650; color: var(--h2); }
+/* Inline markup */
+.orgview .cm-o-b { font-weight: 700; }
+.orgview .cm-o-i { font-style: italic; }
+.orgview .cm-o-u { text-decoration: underline; text-underline-offset: 3px; }
+.orgview .cm-o-s { text-decoration: line-through; }
+.orgview .cm-o-code, .orgview .cm-o-verb { font-family: var(--font-mono); font-size: .82em; color: var(--code); background: var(--ed-block); border-radius: 5px; padding: .05em .3em; }
+.orgview .cm-o-verb { color: var(--h2); }
+.orgview .cm-o-link { color: var(--accent); text-decoration: underline; text-decoration-color: var(--accent-line); text-underline-offset: 3px; cursor: pointer; }
+.orgview .cm-o-date { font: 400 .74em var(--font-mono); color: var(--text); border: 1px solid var(--rim); border-radius: 6px; padding: 0 .4em; white-space: nowrap; }
+.orgview .cm-o-idate { color: var(--muted); }
+.orgview .cm-o-cite, .orgview .cm-o-fn, .orgview .cm-o-cookie { font: 400 .74em var(--font-mono); color: var(--muted); background: var(--accent-soft); border-radius: 5px; padding: 0 .3em; }
+/* Blocks: src/example on the block background, quote with a rule */
+.orgview .cm-line.cm-o-blk { font: 400 13px/1.6 var(--font-mono); color: var(--code); white-space: pre-wrap;
+  padding-left: calc(var(--ed-pad) + 10px + var(--d, 0) * var(--ed-ind)); padding-right: calc(var(--ed-pad) + 6px);
+  background: linear-gradient(to right, transparent calc(var(--ed-pad) + var(--d, 0) * var(--ed-ind)), var(--ed-block) 0) no-repeat;
+  background-size: calc(100% - var(--ed-pad) + 0px) 100%; }
+.orgview .cm-line.cm-o-blk-begin { font-size: 11px; color: var(--faint); padding-top: 4px; border-radius: 0; }
+.orgview .cm-line.cm-o-blk-end { font-size: 6px; line-height: 8px; color: var(--faint); }
+.orgview .cm-line.cm-o-blk-end.cm-o-raw { font-size: 11px; line-height: 1.6; }
+.orgview .cm-o-blklabel { font: 400 11px var(--font-mono); color: var(--faint); }
+.orgview .cm-line.cm-o-qblk { font: inherit; font-family: var(--ed-font); color: var(--muted); background: none; }
+.orgview .cm-line.cm-o-quote { color: var(--muted); font-style: italic;
+  background: linear-gradient(to right, transparent calc(var(--ed-pad) + var(--d, 0) * var(--ed-ind)), var(--accent-line) 0, var(--accent-line) calc(var(--ed-pad) + 3px + var(--d, 0) * var(--ed-ind)), transparent 0) no-repeat;
+  padding-left: calc(var(--ed-pad) + 14px + var(--d, 0) * var(--ed-ind)); }
+.orgview .cm-line.cm-o-blk.cm-o-qblk { background: none; }
+.orgview .cm-line.cm-o-table { font: 400 12px/1.6 var(--font-mono); color: var(--text); }
+.orgview .cm-line.cm-o-hr { background: linear-gradient(var(--rim), var(--rim)) no-repeat center / calc(100% - 2 * var(--ed-pad)) 1px; }
+/* Math */
+.orgview .cm-o-math .katex { font-size: 1.05em; color: var(--text); }
+.orgview .cm-o-dmath { display: block; text-align: center; overflow-x: auto; overflow-y: hidden; padding: .2em 0; color: var(--text); touch-action: pan-x pan-y; }
+.orgview .cm-o-dmath .katex-display { margin: .2em 0; }
+.orgview .cm-line.cm-o-mathsrc { font: 400 13px/1.6 var(--font-mono); color: var(--code); }
+.orgview .cm-o-preview { display: block; margin: .15em 0 .2em; padding-top: .2em; border-top: 1px dashed var(--rim); color: var(--text); font-family: var(--ed-font); font-size: var(--ed-size); font-style: normal; font-weight: 400; }
+.orgview div.cm-o-preview { padding: .2em var(--ed-pad); text-align: center; }
+.orgview .cm-o-matherr { color: var(--danger); font: .8em var(--font-mono); }
+/* Images */
+.orgview .cm-o-img { display: block; margin: .4em 0; }
+.orgview .cm-o-img img { display: block; max-width: 100%; max-height: 70vh; border-radius: 10px; background: #fff; }
+.orgview .cm-o-img.broken { font: 400 12px var(--font-mono); color: var(--danger); }
+/* Raw (caret) lines keep their face; markup shows faded */
+.orgview:not(.cm-focused) .cm-activeLine { background-color: transparent; }
+.edit-actions { display: flex; gap: 8px; align-items: center; }
+.toc-row .toc-kw { flex: none; font: 700 9.5px/1.7 var(--font-mono); padding: 0 .5em; border-radius: 5px; color: var(--bg); background: var(--danger); margin-right: 8px; }
+.toc-row .toc-kw.NEXT { background: var(--spark); } .toc-row .toc-kw.DONE { background: none; color: var(--faint); box-shadow: inset 0 0 0 1px var(--faint); }
+/* =================== end org view (orgview branch) =================== */
