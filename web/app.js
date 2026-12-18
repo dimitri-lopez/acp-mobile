@@ -616,6 +616,17 @@
       case 'user_message_chunk': {
         const t = textOf(u);
         chat.cur = null; chat.curThought = null;
+        // Our own submission coming back from Emacs: keep the local bubble.
+        if (live && chat.echo && chat.echo.length) {
+          const norm = s => s.replace(/^\/steer\s+/, '').trim();
+          const i = chat.echo.findIndex(x => norm(t) && (norm(x.text).startsWith(norm(t)) || norm(t).startsWith(norm(x.text))));
+          if (i >= 0) {
+            const it = chat.echo.splice(i, 1)[0];
+            if (it.status === 'sending') { it.status = 'sent'; markDirty(it); }
+            if (live) setBusy(true); else chat.busy = true;
+            break;
+          }
+        }
         const last = chat.items[chat.items.length - 1];
         if (last && last.kind === 'user' && last.open) { last.text += '\n' + t; markDirty(last); }
         else if (t) addItem({ kind: 'user', text: t, open: true });
@@ -707,7 +718,11 @@
 
   // ----- sending
 
-  function sendText(text) {
+  // Sends go through agent-shell in Emacs (POST api/submit): idle → submit,
+  // busy → steer by default, mode 'queue' (long-press Send) → after the turn.
+  // The direct socket prompt below is only the fallback when the session has
+  // no Emacs buffer name.
+  function sendText(text, mode) {
     text = text.trim();
     if (!text) return false;
     if (chat.quote) {
@@ -715,6 +730,7 @@
       text = q + '\n\n' + text;
       clearQuote();
     }
+    if (chat.bufferName) { submitViaEmacs(text, mode === 'queue' ? 'queue' : 'steer'); return true; }
     if (!chat.sessionId || !wsOpen()) { toast('Not connected yet', true); return false; }
     closeUser();
     const item = addItem({ kind: 'user', text, status: chat.busy ? 'queued' : 'sending' });
@@ -724,6 +740,27 @@
     flushRender();
     scrollToBottom();
     return true;
+  }
+
+  function submitViaEmacs(text, mode) {
+    closeUser();
+    const item = addItem({ kind: 'user', text, status: 'sending' });
+    chat.echo = chat.echo || [];
+    chat.echo.push(item);
+    atBottom = true;
+    flushRender();
+    scrollToBottom();
+    api('api/submit', { sessionId: chat.sessionId || '', bufferName: chat.bufferName, text, mode }).then(r => {
+      const res = r && r.result;
+      item.status = res === 'queued' ? 'queued' : res === 'steered' ? 'steered' : 'sent';
+      if (res === 'queued') toast('Queued: sends when the turn ends');
+      else if (res === 'steered') toast('Steered into the running turn');
+      markDirty(item); flushRender();
+    }).catch(e => {
+      item.status = 'cancelled'; markDirty(item); flushRender();
+      chat.echo = chat.echo.filter(x => x !== item);
+      toast('Not sent: ' + e.message, true);
+    });
   }
 
   function doSend(item) {
@@ -1017,7 +1054,7 @@
         // single newlines kept as line breaks.
         AcpMd.renderInto(d.querySelector('.bubble'), it.text.replace(/([^\n])\n(?!\n)/g, '$1  \n'));
         d.classList.toggle('queued', it.status === 'queued');
-        d.querySelector('.meta').textContent = it.status === 'queued' ? 'queued' : it.status === 'sending' ? 'sending…' : it.status === 'cancelled' ? 'not sent' : '';
+        d.querySelector('.meta').textContent = it.status === 'queued' ? 'queued' : it.status === 'steered' ? 'steered' : it.status === 'sending' ? 'sending…' : it.status === 'cancelled' ? 'not sent' : '';
         break;
       }
       case 'agent':
@@ -1281,9 +1318,23 @@
     if (e.key === 'Enter' && !e.shiftKey && (!isTouch || e.ctrlKey || e.metaKey)) { e.preventDefault(); submitComposer(); }
   });
   promptEl.addEventListener('focus', () => setTimeout(() => { if (atBottom) scrollToBottom(); }, 250));
-  $('composer').addEventListener('submit', e => { e.preventDefault(); submitComposer(); });
-  function submitComposer() {
-    if (sendText(promptEl.value)) {
+  $('composer').addEventListener('submit', e => { e.preventDefault(); if (sendHeld) { sendHeld = false; return; } submitComposer(); });
+  // Long-press Send queues the message for after the running turn.
+  let sendHeld = false, holdTimer = null;
+  $('send-btn').addEventListener('pointerdown', () => {
+    sendHeld = false;
+    clearTimeout(holdTimer);
+    holdTimer = setTimeout(() => {
+      if ($('send-btn').disabled) return;
+      sendHeld = true;
+      if (navigator.vibrate) navigator.vibrate(15);
+      submitComposer('queue');
+    }, 500);
+  });
+  ['pointerup', 'pointercancel', 'pointerleave'].forEach(t => $('send-btn').addEventListener(t, () => clearTimeout(holdTimer)));
+  $('send-btn').addEventListener('contextmenu', e => e.preventDefault());
+  function submitComposer(mode) {
+    if (sendText(promptEl.value, mode)) {
       promptEl.value = '';
       if (chat.pid) sessionStorage.removeItem('acp-draft-' + chat.pid);
       autosize(); updateComposer();
