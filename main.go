@@ -248,6 +248,7 @@ func main() {
 	mux.HandleFunc("/api/capture", handleCapture)
 	mux.HandleFunc("/api/reports", handleReports)
 	mux.HandleFunc("/api/org", handleOrg)
+	mux.HandleFunc("/api/doc", handleDoc)
 	mux.HandleFunc("/files/list", handleFileList)
 	mux.HandleFunc("/files/read", handleFileRead)
 
@@ -337,9 +338,13 @@ func main() {
 
 	wrapped := cop.Handler(handler)
 
-	// Limit request body size (1MB)
+	// Limit request body size (1MB; editor saves up to maxDocRequestBytes)
 	limited := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
+		limit := int64(1 << 20)
+		if r.URL.Path == "/api/doc" {
+			limit = maxDocRequestBytes
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, limit)
 		wrapped.ServeHTTP(w, r)
 	})
 
