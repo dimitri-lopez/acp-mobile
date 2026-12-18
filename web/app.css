@@ -397,6 +397,19 @@ svg { width: 22px; height: 22px; flex: none; }
 .tool-st.in_progress::before, .tool-st.pending::before { content: "\25CC"; display: inline-block; animation: spin 1s linear infinite; }
 .tool-st.completed { color: var(--ok); }
 .tool-st.completed::before { content: "\2713"; }
+/* tool runs folded agent-shell style (groupTools) */
+.item.tool.run-hidden { display: none; }
+.tool-sum { display: flex; align-items: center; gap: 8px; width: 100%; padding: 4px 12px; margin: 2px 0; border: 0; background: transparent;
+  color: var(--faint); font: 400 calc(12.5px * var(--ts))/1.6 var(--font-ui); text-align: left; cursor: pointer; }
+.tool-sum:active { background: var(--press); }
+.tool-sum .ts-st { width: 14px; flex: none; text-align: center; color: var(--ok); }
+.tool-sum .ts-st::before { content: "\2713"; }
+.tool-sum.live .ts-st { color: var(--accent); }
+.tool-sum.live .ts-st::before { content: "\25CC"; display: inline-block; animation: spin 1s linear infinite; }
+.tool-sum.bad .ts-st { color: var(--danger); }
+.tool-sum .ts-t { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tool-sum .ts-chev { flex: none; opacity: .6; }
+.tool-sum.open { color: var(--muted); }
 .tool-st.failed { color: var(--danger); }
 .tool-st.failed::before { content: "\2717"; }
 @keyframes spin { to { transform: rotate(360deg); } }

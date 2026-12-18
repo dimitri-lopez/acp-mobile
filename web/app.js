@@ -916,8 +916,46 @@
       updateItem(it);
     }
     dirty.clear();
+    groupTools();
     renderTyping();
     if (wasBottom) scrollToBottom();
+  }
+
+  // ----- tool runs, agent-shell style
+  // Consecutive tool calls (and thoughts) between two messages fold into one
+  // quiet summary line: "✓ 6 steps", or the running step's title while the
+  // turn works. Tap to show the steps. DOM-only: item elements stay direct
+  // children of #thread-inner (insertItem relies on that).
+  function groupTools() {
+    chat.openRuns = chat.openRuns || new Set();
+    inner.querySelectorAll(':scope > .tool-sum').forEach(n => n.remove());
+    const kids = Array.from(inner.children);
+    let run = [];
+    const flush = () => {
+      if (run.length >= 2) {
+        const first = run[0], key = first.dataset.iid || '';
+        const items = run.map(n => chat.items[+n.dataset.iid]).filter(Boolean);
+        const tools = items.filter(it => it.kind === 'tool');
+        const running = tools.find(it => it.status === 'in_progress' || it.status === 'pending');
+        const failed = tools.filter(it => it.status === 'failed').length;
+        const open = chat.openRuns.has(key);
+        const n = tools.length || run.length;
+        const b = el('button', 'tool-sum' + (open ? ' open' : '') + (running ? ' live' : '') + (failed ? ' bad' : ''));
+        b.type = 'button';
+        b.innerHTML = '<span class="ts-st"></span><span class="ts-t"></span><span class="ts-chev">' + (open ? '▾' : '▸') + '</span>';
+        b.querySelector('.ts-t').textContent = running
+          ? 'Step ' + (tools.indexOf(running) + 1) + ' · ' + (running.title || 'working').replace(/^([a-z_]+): .*/, '$1')
+          : n + (n === 1 ? ' step' : ' steps') + (failed ? ' · ' + failed + ' failed' : '');
+        b.addEventListener('click', () => { if (chat.openRuns.has(key)) chat.openRuns.delete(key); else chat.openRuns.add(key); groupTools(); });
+        inner.insertBefore(b, first);
+        for (const r of run) r.classList.toggle('run-hidden', !open);
+      } else for (const r of run) r.classList.remove('run-hidden');
+      run = [];
+    };
+    for (const k of kids) {
+      if (k.classList.contains('item') && k.classList.contains('tool')) run.push(k); else flush();
+    }
+    flush();
   }
   function renderAll() {
     inner.textContent = '';
@@ -929,6 +967,7 @@
     if (!chat.items.length) frag.appendChild(el('div', 'sys', 'No messages yet. Say hello.'));
     inner.appendChild(frag);
     markHSAll(els);
+    groupTools();
     renderTyping();
   }
   function insertItem(it) {
@@ -999,6 +1038,7 @@
       inner.insertBefore(frag, anchor);
       if (anchor) thread.scrollTop += anchor.getBoundingClientRect().top - prevTop;
       markHSAll(els);
+      groupTools();
       chat.loadingMore = false;
     });
   }
@@ -1058,6 +1098,7 @@
         d = el('div', 'item sys');
     }
     d._item = it;
+    d.dataset.iid = it.id;
     return d;
   }
 
