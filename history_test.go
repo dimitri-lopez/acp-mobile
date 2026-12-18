@@ -70,6 +70,7 @@ func makeStateDB(t *testing.T, now time.Time) string {
 		{"20261212_114318_8cfbed0b", "assistant", "Here is a pomegranate-themed yoga plan.", 19 * time.Minute},
 		{"20261212_114318_8cfbed0b", "tool", "tool output mentioning Recensa", 18 * time.Minute},
 		{"20261212_114318_8cfbed0b", "assistant", "", 11 * time.Minute},
+		{"20261130_185825_25251523", "assistant", "", 47 * time.Hour},
 		{"local-4a9281bb63bb746b4a216b3cb51ac5e962464b171112e1678a3e7d209115122f", "user", "Compare Hermes workflows with omp", 3 * time.Hour},
 		{"local-4a9281bb63bb746b4a216b3cb51ac5e962464b171112e1678a3e7d209115122f", "assistant", "Recensa is the reader **app**.", 2 * time.Hour},
 		{"20261201_000000_cafe0001", "user", "pomegranate cron", 2 * time.Minute},
@@ -81,6 +82,10 @@ func makeStateDB(t *testing.T, now time.Time) string {
 			m.sid, m.role, m.content, ts(m.ago)); err != nil {
 			t.Fatal(err)
 		}
+	}
+	// An assistant message whose only match is in tool_calls must not count.
+	if _, err := db.Exec(`UPDATE messages SET tool_calls = '[{"args":"pomegranate"}]' WHERE content = '' AND session_id = '20261130_185825_25251523'`); err != nil {
+		t.Fatal(err)
 	}
 	if _, err := db.Exec(`INSERT INTO messages_fts(messages_fts) VALUES('rebuild')`); err != nil {
 		t.Fatal(err)
@@ -113,11 +118,11 @@ func TestValidHermesID(t *testing.T) {
 
 func TestFtsQuery(t *testing.T) {
 	cases := map[string]string{
-		"pomegranate":           `"pomegranate"*`,
-		"yoga plan":             `"yoga" "plan"*`,
-		`a" OR content:x NEAR(`: `"a" "OR" "content" "x" "NEAR"*`,
+		"pomegranate":           `content : ("pomegranate"*)`,
+		"yoga plan":             `content : ("yoga" "plan"*)`,
+		`a" OR content:x NEAR(`: `content : ("a" "OR" "content" "x" "NEAR"*)`,
 		"*** ()":                "",
-		"émile":                 `"émile"*`,
+		"émile":                 `content : ("émile"*)`,
 	}
 	for in, want := range cases {
 		if got := ftsQuery(in); got != want {

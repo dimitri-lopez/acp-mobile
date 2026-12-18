@@ -106,7 +106,7 @@ type historyItem struct {
 	Live        bool    `json:"live,omitempty"`
 	LivePid     int     `json:"livePid,omitempty"`
 	Warn        bool    `json:"warn,omitempty"` // Discord thread active within warnWindow
-	WarnMinutes int     `json:"warnMinutes,omitempty"`
+	WarnMinutes int     `json:"warnMinutes"`
 	Resumable   bool    `json:"resumable"`
 	Note        string  `json:"note,omitempty"`
 }
@@ -164,7 +164,8 @@ func ftsQuery(q string) string {
 		parts = parts[:8]
 	}
 	parts[len(parts)-1] += "*"
-	return strings.Join(parts, " ")
+	// Only the message text: tool_calls JSON would match without a snippet.
+	return "content : (" + strings.Join(parts, " ") + ")"
 }
 
 func isWordRune(r rune) bool {
