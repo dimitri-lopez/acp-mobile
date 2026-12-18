@@ -249,6 +249,9 @@ func main() {
 	mux.HandleFunc("/api/reports", handleReports)
 	mux.HandleFunc("/api/org", handleOrg)
 	mux.HandleFunc("/api/doc", handleDoc)
+	mux.HandleFunc("/api/history", handleHistory)
+	mux.HandleFunc("/api/history/preview", handleHistoryPreview)
+	mux.HandleFunc("/api/resume", handleResume)
 	mux.HandleFunc("/files/list", handleFileList)
 	mux.HandleFunc("/files/read", handleFileRead)
 
@@ -261,6 +264,10 @@ func main() {
 		"localhost": true,
 	}
 	ts, tsErr := tailscaleSelf()
+	if os.Getenv("ACP_MOBILE_LOCAL_ONLY") == "1" {
+		// Test instances: listen on 127.0.0.1 only, never the tailnet.
+		ts, tsErr = tailscaleInfo{}, fmt.Errorf("ACP_MOBILE_LOCAL_ONLY=1")
+	}
 	if tsErr == nil {
 		allowedHosts[ts.Hostname] = true
 		if ts.IP != "" {
@@ -481,15 +488,24 @@ func handleSessions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
+	defer cancel()
+	sessions := probeAll(ctx)
+	rememberLive(sessions)
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]interface{}{"sessions": sessions})
+}
+
+// probeAll probes every acp-multiplex socket in parallel; sockets that do
+// not answer before ctx ends are reported with pid and mtime only.
+func probeAll(ctx context.Context) []sessionInfo {
 	socks := discoverSockets()
 
 	type result struct {
 		info sessionInfo
 		ok   bool
 	}
-
-	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
-	defer cancel()
 
 	var wg sync.WaitGroup
 	results := make([]result, len(socks))
@@ -522,14 +538,13 @@ func handleSessions(w http.ResponseWriter, r *http.Request) {
 	wg.Wait()
 
 	var sessions []sessionInfo
-	for _, r := range results {
-		if r.ok {
-			sessions = append(sessions, r.info)
+	for _, res := range results {
+		if res.ok {
+			sessions = append(sessions, res.info)
 		}
 	}
 
-	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(map[string]interface{}{"sessions": sessions})
+	return sessions
 }
 
 func probeSocket(sockPath string, pid int) sessionInfo {
@@ -662,7 +677,8 @@ func summarizeReplay(info *sessionInfo, lines [][]byte) {
 			pendingPerm = true
 		case msg.Method == "session/update":
 			var p struct {
-				Update struct {
+				SessionID string `json:"sessionId"`
+				Update    struct {
 					Kind    string          `json:"sessionUpdate"`
 					Title   string          `json:"title"`
 					Content json.RawMessage `json:"content"`
@@ -670,6 +686,11 @@ func summarizeReplay(info *sessionInfo, lines [][]byte) {
 			}
 			if json.Unmarshal(msg.Params, &p) != nil {
 				continue
+			}
+			if info.SessionID == "" && p.SessionID != "" {
+				// session/resume and session/load answers carry no sessionId;
+				// the replayed updates do.
+				info.SessionID = p.SessionID
 			}
 			u := p.Update
 			switch u.Kind {
