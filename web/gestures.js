@@ -112,7 +112,7 @@
     let s = null;
     const reset = () => { ind.classList.remove('dragging', 'armed'); ind.style.transform = ''; s = null; };
     window.addEventListener('touchstart', e => {
-      if (e.touches.length !== 1) { s = null; return; }
+      if (e.touches.length !== 1 || document.body.classList.contains('mk-on')) { s = null; return; }
       const t = e.touches[0];
       s = t.clientX > window.innerWidth - EDGE ? { x: t.clientX, y: t.clientY, on: false } : null;
     }, { passive: true, capture: true });

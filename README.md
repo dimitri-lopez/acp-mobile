@@ -41,6 +41,20 @@ Nord theme, laid out after [ColliePWA](https://colliepwa.dev):
   `GET /api/org?path=` renders one through Emacs' HTML exporter (babel and
   file-local variables disabled, LaTeX left for KaTeX). Headings fold, a
   contents sheet jumps around, and `.org`/`.md` paths in chat open there.
+- **Mark up** — annotate the app's own UI and send it to an agent. Enter
+  from the gear sheet, the chat/org ⋯ menus, a long-press on any header, or
+  the optional floating pen (Appearance). Pin mode: tap an element to drop a
+  numbered pin with a note (▲/▼ widen or narrow the selection); Ink mode
+  draws freehand. Next captures the viewport with pins and ink (the Android
+  app's `AgentNative.screenshot` bridge, else a DOM render with
+  `vendor/modern-screenshot.js`) and opens the send sheet. POST
+  `/api/markup` saves `YYYY-MM-DD-HHMMSS.org` + `.jpg` under `markupDir`
+  (default `~/Dropbox/agent-markup`, always listed in Reports, set in code by
+  `reportRoots()`) with per-pin selector, role, text, computed styles and the
+  theme tokens its CSS rules use, and, if a live session is picked, sends the
+  report to it as one ACP `session/prompt` (markdown text block + image block)
+  straight over its acp-multiplex socket. Limits: image ≤ 3 MB, ≤ 50 pins,
+  notes ≤ 2000 characters (overall ≤ 8000).
 - **PWA** — manifest, icons and a service worker that caches only the app
   shell (never `api/`, `files/` or the WebSocket).
 
@@ -57,7 +71,8 @@ allows `'self'`.
   "reportRoots": [
     {"path": "~/src/agent-memory/vps/retros", "markdown": true},
     {"path": "~/.hermes/cache/scratch", "maxAgeDays": 14}
-  ]
+  ],
+  "markupDir": "~/Dropbox/agent-markup"
 }
 ```
 

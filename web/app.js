@@ -1478,6 +1478,7 @@
     rows.push({ ico: '▤', label: 'Browse files', sub: shortPath(chat.cwd), act: () => openFiles(chat.cwd) });
     rows.push({ ico: '❏', label: 'Reports', act: () => navigate({ view: 'reports' }) });
     rows.push({ ico: '+', label: 'New agent here', sub: shortPath(chat.cwd), act: () => openNewAgent(chat.cwd) });
+    rows.push({ ico: '✐', label: 'Mark up', sub: 'pin and draw on this screen, send it to an agent', act: startMarkup });
     rows.push({ ico: '↻', label: 'Reconnect', act: () => { const pid = chat.pid; disconnectChat(); openChat(pid); } });
     if (s.bufferName) rows.push({ ico: '✕', label: 'Close session', sub: s.bufferName, danger: true, act: () => killSession(s) });
     menuRows(chat.title || 'Session', rows);
@@ -2029,6 +2030,7 @@
       { ico: '❏', label: 'Rendered export', sub: 'Emacs HTML export (slow, read-only)', act: () => navigate({ view: 'doc', path: edit.real || edit.path, export: true }) },
       { ico: '↻', label: 'Reload from disk', act: () => { if (edit.dirty && !confirm('Drop unsaved edits?')) return; setDirty(false); const p = edit.path; edit.path = null; loadEdit(p); } },
       { ico: '✎', label: 'Quick capture', act: () => openCapture() },
+      { ico: '✐', label: 'Mark up', sub: 'pin and draw on this screen, send it to an agent', act: startMarkup },
       { ico: '⧉', label: 'Copy path', sub: shortPath(edit.real || edit.path), act: () => navigator.clipboard.writeText(edit.real || edit.path).then(() => toast('Copied'), () => toast('Copy failed', true)) },
     ]);
   });
@@ -2085,6 +2087,7 @@
     if (src) d.style.setProperty('--art', 'url("' + src.replace(/["\\\n]/g, '') + '")'); else d.style.removeProperty('--art');
     const m = document.querySelector('meta[name=theme-color]');
     if (m) m.content = theme === 'pomegranate' ? '#0E0A0A' : '#03042A';
+    if (window.AcpMarkup) AcpMarkup.setFab(a.pen === 'on');
   }
   function apRender() {
     const a = apGet(), bg = a.bg || 'pomegranate';
@@ -2092,6 +2095,7 @@
     mark('ap-theme', a.theme || 'hermes');
     mark('ap-bg', bg);
     mark('ap-strength', a.strength || 'subtle');
+    mark('ap-pen', a.pen === 'on' ? 'on' : 'off');
     $('ap-url-row').hidden = $('ap-url-note').hidden = bg !== 'custom';
     if (document.activeElement !== $('ap-bg-url')) $('ap-bg-url').value = a.url || '';
   }
@@ -2139,6 +2143,10 @@
     rd.readAsDataURL(f);
   });
   $('dash-settings').addEventListener('click', () => { apRender(); openSheet('sheet-appearance'); });
+  // Mark up (markup.js): the gear sheet row, and the optional floating pen.
+  function startMarkup() { if (window.AcpMarkup) setTimeout(() => AcpMarkup.start(), 0); }
+  $('ap-markup').addEventListener('click', () => { closeSheetNow(); startMarkup(); });
+  segPick('ap-pen', 'pen');
   apApply(apGet());
 
   // ========================================================= Home history
@@ -2777,5 +2785,7 @@
   measureComposer();
 
   // Exposed for tests and debugging.
-  window.AcpApp = { chat, handle, finishReplay, sessions: () => sessions, refreshSessions, openDoc, openCapture, openWaiting, navigate, setQuote, openEdit, edit };
+  window.AcpApp = { chat, handle, finishReplay, sessions: () => sessions, refreshSessions, openDoc, openCapture, openWaiting, navigate, setQuote, openEdit, edit,
+    // Mark up (markup.js) reaches the app through these.
+    api, toast, esc, openSheet, closeSheet, closeSheetNow, sessionName, sessionMeta, timeAgo, state, apGet };
 })();

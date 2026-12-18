@@ -942,3 +942,80 @@ svg { width: 22px; height: 22px; flex: none; }
 #sheet-susage .us-body { max-height: 60vh; }
 .hh-cost { margin-right: 6px; font: 500 calc(11.5px * var(--ts)) var(--font-mono); color: var(--faint); }
 /* ============================================================== /Usage */
+
+/* === markup === Mark up mode (markup.js): overlay, pins, ink, toolbar, send sheet. */
+.mk { position: fixed; inset: 0; z-index: 30; touch-action: none; user-select: none; -webkit-user-select: none;
+  --mk-pin: var(--spark); --mk-on-pin: var(--on-accent); --mk-ink: var(--spark); cursor: crosshair; }
+.mk[hidden] { display: none; }
+.mk::before { content: ""; position: absolute; inset: 0; pointer-events: none; box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--mk-pin) 55%, transparent); }
+.mk-capturing::before, .mk-capturing .mk-bar, .mk-capturing .mk-hint, .mk-capturing .mk-note { visibility: hidden; }
+.mk-ink { position: absolute; left: 0; top: 0; pointer-events: none; }
+.mk-boxes, .mk-pins { position: absolute; inset: 0; pointer-events: none; }
+.mk-box { position: absolute; border: 1.5px dashed color-mix(in srgb, var(--mk-pin) 70%, transparent); border-radius: 3px; }
+.mk-box.active { border-style: solid; border-color: var(--mk-pin); background: color-mix(in srgb, var(--mk-pin) 12%, transparent); }
+.mk-pin { position: absolute; width: 24px; height: 24px; margin: -12px 0 0 -12px; padding: 0; border-radius: 50%;
+  border: 2px solid var(--mk-on-pin); background: var(--mk-pin); color: var(--mk-on-pin); pointer-events: auto; cursor: pointer;
+  font: 700 12px/20px var(--font-ui); text-align: center; box-shadow: 0 1px 6px #0008; }
+.mk-pin.active { outline: 3px solid color-mix(in srgb, var(--mk-pin) 40%, transparent); }
+.mk-hint { position: absolute; left: 50%; top: calc(var(--sat) + 74px); transform: translateX(-50%); pointer-events: none;
+  padding: 7px 14px; border-radius: 999px; background: var(--surface-2); border: 1px solid var(--rim); color: var(--text);
+  font: 500 calc(13.5px * var(--ts)) var(--font-ui); box-shadow: var(--shadow); white-space: nowrap; }
+.mk-bar { position: absolute; left: 8px; right: 8px; bottom: calc(8px + var(--sab) * (1 - var(--kb-open))); display: flex; gap: 4px; align-items: center;
+  padding: 5px; border-radius: var(--radius-card); background: var(--glass); border: 1px solid var(--rim); box-shadow: var(--shadow);
+  backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); cursor: default; }
+.mk-bar button { min-width: 0; height: 40px; padding: 0 11px; border-radius: calc(var(--radius-card) - 5px); border: 0; background: transparent;
+  color: var(--text); font: 600 calc(14px * var(--ts)) var(--font-ui); cursor: pointer; }
+.mk-bar button:active { background: var(--press); }
+.mk-bar button.on { background: var(--accent-soft); color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent-line); }
+.mk-bar button.primary { background: var(--accent-2); color: var(--on-accent); padding: 0 16px; }
+.mk-bar button:disabled { opacity: .4; }
+.mk-bar .mk-gap { flex: 1; }
+.mk-note { position: absolute; left: 8px; right: 8px; bottom: calc(64px + var(--sab) * (1 - var(--kb-open))); padding: 9px 10px 8px;
+  border-radius: var(--radius-card); background: var(--surface); border: 1px solid var(--rim); box-shadow: var(--shadow); cursor: default; }
+.mk-note[hidden] { display: none; }
+.mk-note-head { display: flex; align-items: center; gap: 6px; margin-bottom: 7px; }
+.mk-num { flex: none; width: 22px; height: 22px; border-radius: 50%; background: var(--mk-pin, var(--spark)); color: var(--on-accent);
+  font: 700 12px/22px var(--font-ui); text-align: center; }
+.mk-sel { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font: calc(12px * var(--ts)) var(--font-mono); }
+.mk-nudge { flex: none; width: 34px; height: 30px; border-radius: var(--radius-chip); border: 1px solid var(--rim); background: var(--surface-2);
+  color: var(--text); font: 12px var(--font-ui); cursor: pointer; }
+.mk-nudge.danger { color: var(--danger); border-color: var(--danger-line); }
+.mk-note textarea { width: 100%; min-height: 44px; max-height: 30vh; border: 1px solid var(--rim); border-radius: 8px; background: var(--bg);
+  color: var(--text); font: calc(15px * var(--ts))/1.4 var(--font-ui); padding: 8px 10px; outline: none; resize: none; user-select: text; -webkit-user-select: text; touch-action: auto; }
+.mk-note textarea:focus { border-color: var(--accent); }
+.mk-note-foot { display: flex; justify-content: flex-end; margin-top: 6px; }
+.mk-done { height: 32px; padding: 0 16px; border-radius: var(--radius-btn); border: 0; background: var(--accent-2); color: var(--on-accent);
+  font: 600 calc(14px * var(--ts)) var(--font-ui); cursor: pointer; }
+.mk-fab { position: fixed; right: 14px; bottom: calc(86px + var(--sab)); z-index: 19; width: 44px; height: 44px; border-radius: 50%;
+  border: 1px solid var(--rim); background: var(--glass); color: var(--spark); box-shadow: var(--shadow); display: inline-flex; align-items: center; justify-content: center;
+  backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); cursor: pointer; }
+.mk-fab[hidden], .mk-on .mk-fab { display: none; }
+.mk-fab svg { width: 22px; height: 22px; }
+.ap-markup { margin: -4px -6px 8px; width: calc(100% + 12px); }
+.ap-markup .ico { color: var(--spark); }
+/* The send sheet sits above the markup overlay while it is open. */
+.mk-on .backdrop { z-index: 31; }
+#sheet-markup { z-index: 32; }
+.mks-body { flex: 1; min-height: 0; overflow-y: auto; margin: 0 -4px; padding: 0 4px; }
+.mks-top { display: flex; gap: 12px; align-items: flex-start; margin-bottom: 12px; }
+.mks-thumb { flex: none; width: 34%; max-width: 150px; border-radius: 8px; border: 1px solid var(--rim); background: var(--bg); }
+.mks-thumb[hidden] { display: none; }
+.mks-meta { flex: 1; min-width: 0; }
+.mks-sub { color: var(--muted); font: calc(12.5px * var(--ts)) var(--font-mono); margin: 0 0 8px; }
+.mks-pins { display: flex; flex-direction: column; gap: 8px; }
+.mks-pin { display: flex; gap: 8px; align-items: flex-start; }
+.mks-pin .mk-num { margin-top: 2px; --mk-pin: var(--spark); }
+.mks-pin-body { flex: 1; min-width: 0; }
+.mks-pin code { display: block; color: var(--faint); font: calc(11px * var(--ts)) var(--font-mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-bottom: 3px; }
+.sheet .mks-pin textarea { padding: 6px 9px; font-size: calc(14px * var(--ts)); border-radius: 8px; min-height: 34px; }
+.mks-ink { color: var(--muted); font-size: calc(13px * var(--ts)); }
+.sheet #mks-note { min-height: 56px; }
+.mks-targets { margin: 0 -6px; }
+.mks-target { min-height: 48px; }
+.mks-target.on { background: var(--accent-soft); }
+.mks-target.on .ico { color: var(--accent); }
+.mks-target:not(.on) .ico { color: var(--faint); }
+.mks-result { white-space: pre-line; overflow-wrap: anywhere; margin: 10px 0 0; padding: 10px 12px; border-radius: 10px; background: var(--ok-soft); border: 1px solid var(--ok); color: var(--text); font: 500 calc(14.5px * var(--ts)) var(--font-ui); }
+.mks-result.err { background: var(--warn-soft); border-color: var(--warn-line); }
+#sheet-markup.done .mks-targets, #sheet-markup.done .field { opacity: .5; pointer-events: none; }
+/* === /markup === */
