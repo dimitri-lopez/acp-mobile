@@ -156,11 +156,19 @@ const focusField = StateField.define({
 });
 const forceRender = StateEffect.define(); // tests: render everything even when focused
 
-// Raw lines: [[fromLine, toLine], …] for each selection range, while focused.
+// Raw lines: [[line, line], …] for the caret line of each selection range,
+// plus the anchor line of a non-empty range, while focused. Only the ends:
+// a long (Android: accidental whole-document) selection must not turn the
+// whole file back into raw org.
 function computeRaw(state) {
   if (!state.field(focusField) || state.readOnly) return [];
   const out = [];
-  for (const r of state.selection.ranges) out.push([state.doc.lineAt(r.from).number, state.doc.lineAt(r.to).number]);
+  for (const r of state.selection.ranges) {
+    const h = state.doc.lineAt(r.head).number, a = state.doc.lineAt(r.anchor).number;
+    out.push([h, h]);
+    if (a !== h) out.push([a, a]);
+  }
+  out.sort((x, y) => x[0] - y[0]);
   return out;
 }
 const sameRaw = (a, b) => a.length === b.length && a.every((r, i) => r[0] === b[i][0] && r[1] === b[i][1]);

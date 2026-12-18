@@ -263,6 +263,13 @@ func orderedStyles(st map[string]string) [][2]string {
 	return out
 }
 
+// noteNeedsBody: the heading shows only the first line, clipped to 80
+// characters, so the full note is repeated below it whenever the heading
+// does not carry all of it.
+func noteNeedsBody(note string) bool {
+	return strings.Contains(note, "\n") || runes(note) > 80
+}
+
 func noteTitle(note string, i int) string {
 	first := strings.TrimSpace(strings.SplitN(strings.TrimSpace(note), "\n", 2)[0])
 	if first == "" {
@@ -359,7 +366,7 @@ func formatMarkupOrg(m *markupRequest, imageName string, when time.Time, sentTo 
 			fmt.Fprintf(&b, ":TOKENS: %s\n", strings.Join(p.Vars, " "))
 		}
 		b.WriteString(":END:\n")
-		if rest := strings.TrimSpace(p.Note); strings.Contains(rest, "\n") {
+		if rest := strings.TrimSpace(p.Note); noteNeedsBody(rest) {
 			for _, l := range strings.Split(rest, "\n") {
 				b.WriteString(orgLine(l) + "\n")
 			}
@@ -415,7 +422,7 @@ func formatMarkupMarkdown(m *markupRequest, orgPath, imagePath string) string {
 	}
 	for i, p := range m.Pins {
 		fmt.Fprintf(&b, "\n## %s\n", noteTitle(p.Note, i))
-		if rest := strings.TrimSpace(p.Note); strings.Contains(rest, "\n") {
+		if rest := strings.TrimSpace(p.Note); noteNeedsBody(rest) {
 			b.WriteString(rest + "\n")
 		}
 		el := p.Tag

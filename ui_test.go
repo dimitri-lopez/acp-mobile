@@ -300,7 +300,8 @@ func TestReportsAndOrg(t *testing.T) {
 	os.Symlink(filepath.Join(outside, "secret.org"), filepath.Join(root, "link.org"))
 
 	appConfig.ReportRoots = []reportRoot{{Path: root, Markdown: true}, {Path: scratch, MaxAgeDays: 14}}
-	defer func() { appConfig.ReportRoots = nil }()
+	appConfig.MarkupDir = t.TempDir() // keep the real ~/Dropbox/agent-markup out of the test
+	defer func() { appConfig.ReportRoots = nil; appConfig.MarkupDir = "" }()
 
 	got := listReports()
 	var names []string
