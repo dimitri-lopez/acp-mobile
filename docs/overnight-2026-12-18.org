@@ -1,0 +1,29 @@
+#+title: Overnight 2026-12-18: Home, History, Resume, one org view
+#+startup: overview
+
+* Where we are
+Both overnight builds are merged into =editor= (=2571284=) and live in *Agent β* (https://vps.tail346cfb.ts.net:8445). The stable app at :8443 is untouched.
+Screens (home, history, preview, card.org, paper.org): [[file:~/.hermes/cache/scratch/merged.png]]
+
+* Try this first
+1. Open Agent β. Home shows Live sessions, then *History*: every Hermes session, grouped by day, with Discord / Emacs / CLI chips.
+2. Search History (e.g. "pomegranate"). Tap a row for the last messages; *Resume in Emacs* opens it in an agent-shell buffer and drops you into the live chat (about 9 s). Discord threads active in the last 30 min ask before resuming.
+3. Open any .org (Reports, or a path in chat): it opens already rendered and editable in one view. Tap a line to see its raw org; tap a checkbox; type =mk= then =RR=.
+4. Open the paper from the card's links: it opens at the heading, figures show inline, math renders.
+
+* What changed
+- History: =/api/history= (search over all messages), =/api/history/preview=, =/api/resume=; reads =~/.hermes/state.db= read-only. omp sessions from the Dropbox backup are listed read-only ("resume via p14s: coming next").
+- One org view: CodeMirror renders org and markdown in place (◇ headings, TODO pills, tags, dates, checkboxes, hidden emphasis, folding, KaTeX, inline images, links that jump to headings, your laas snippets). No Emacs export to read: the 198 KB paper renders in about 50 ms; scrolling median 17 ms per frame.
+- The old Emacs export is a fallback under ⋯ → Rendered export.
+- Fixed along the way: New agent from the phone failed on a fresh Emacs (agent-shell not loaded); resumed chats looked busy forever.
+- Emacs daemon: never stuck tonight; exports run in a separate =emacs --batch=.
+
+* Known issues
+- Not tried on the a54 yet: swipe typing, selection, and whether tapping a line to reveal raw org feels jumpy.
+- Tables wrap like prose; =id:= links only show a message; PDF figures and remote images do not render; property drawers are faded, not hidden.
+- Font picker and remembered folds from the prototype are not built yet.
+- Two test leftovers you can delete: the throwaway "This is a throwaway test session…" in History, and =~/Dropbox/agent-transcripts/2026-12-18-03-28-14-hermes-6379.org=.
+- Shipping to the stable app needs the Nix package's =vendorHash= updated (new pure-Go sqlite dependency).
+
+* Next decision
+Try Agent β on the phone and tell me what feels wrong. Default next step: omp resume over ssh to the p14s (phase 2), then the inbox actions (settle, snooze, pin, auto-titles).
