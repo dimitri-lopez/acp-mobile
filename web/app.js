@@ -176,6 +176,27 @@
     return refreshing;
   }
 
+  // Live timers: the server reports no turn start, so a working session's
+  // timer counts from when this tab first saw it working.
+  const workingSince = new Map((() => { try { return JSON.parse(sessionStorage.getItem('acp-working-since') || '[]'); } catch (_) { return []; } })());
+  const SETTLED_AFTER = 24 * 3600; // idle and untouched this long (s): folded under "Settled"
+  let settledOpen = false, dashTick = null;
+  function agentOf(s) { return s.bufferName ? s.bufferName.replace(/ @ .*$/, '') : (s.title || 'Agent'); }
+  function initials(name) {
+    const w = String(name || '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim().split(' ');
+    return ((w[0] || '?')[0] + (w[1] ? w[1][0] : '')).toUpperCase();
+  }
+  function clock(ms) {
+    const t = Math.max(0, Math.floor(ms / 1000)), h = Math.floor(t / 3600), m = Math.floor(t % 3600 / 60), sec = t % 60;
+    return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(sec).padStart(2, '0');
+  }
+  function tickTimers() {
+    const live = $('dash-list').querySelectorAll('.tm.live[data-since]');
+    if (!live.length) { clearInterval(dashTick); dashTick = null; return; }
+    if (state.view !== 'dash' || document.visibilityState !== 'visible') return;
+    for (const e of live) e.textContent = clock(Date.now() - +e.dataset.since);
+  }
+
   function renderDash() {
     const list = $('dash-list');
     const ord = ordered();
@@ -184,42 +205,98 @@
     $('dash-sub').textContent = ord.length
       ? ord.length + ' session' + (ord.length === 1 ? '' : 's') + (waiting ? ' · ' + waiting + ' need you' : '') + (working ? ' · ' + working + ' working' : '')
       : 'No sessions';
+    const now = Date.now();
+    for (const s of ord) { if (s.state === 'working') { if (!workingSince.has(s.pid)) workingSince.set(s.pid, now); } else workingSince.delete(s.pid); }
+    for (const pid of [...workingSince.keys()]) if (!ord.some(s => s.pid === pid)) workingSince.delete(pid);
+    sessionStorage.setItem('acp-working-since', JSON.stringify([...workingSince]));
     list.textContent = '';
     if (!ord.length) {
       list.appendChild(el('div', 'empty', '<b>No agent sessions</b>Start one with <i>New agent</i>, or run agent-shell in Emacs.'));
       return;
     }
-    const groups = [
-      ['Needs you', ord.filter(needsYou), 'needs'],
-      ['Working', ord.filter(s => !needsYou(s) && s.state === 'working'), ''],
-      ['Idle', ord.filter(s => !needsYou(s) && s.state !== 'working'), ''],
-    ];
-    for (const [title, items, cls] of groups) {
-      if (!items.length) continue;
-      list.appendChild(el('div', 'section-h ' + cls, esc(title) + ' <span class="count">' + items.length + '</span>'));
-      for (const s of items) list.appendChild(sessionCard(s));
+    const needs = ord.filter(needsYou);
+    if (needs.length) {
+      list.appendChild(el('div', 'section-h needs', 'Needs you <span class="count">' + needs.length + '</span>'));
+      for (const s of needs) list.appendChild(sessionCard(s));
     }
+    const rest = ord.filter(s => !needsYou(s));
+    let live = rest.filter(s => s.state === 'working' || !s.lastActivity || now / 1000 - s.lastActivity < SETTLED_AFTER);
+    let settled = rest.filter(s => !live.includes(s));
+    if (!live.length) { live = settled; settled = []; }
+    const groups = new Map();
+    for (const s of live) { const k = agentOf(s); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(s); }
+    for (const [name, items] of groups) {
+      const projects = [...new Set(items.map(s => s.project || shortPath(s.cwd)).filter(Boolean))];
+      list.appendChild(el('div', 'agent', '<span class="blob">' + esc(initials(name)) + '</span><span class="name">' + esc(name) + '</span>' +
+        '<span class="tag">' + esc(projects.join(' · ')) + '</span>'));
+      const tree = el('div', 'tree');
+      for (const s of items) tree.appendChild(sessionRow(s));
+      list.appendChild(tree);
+    }
+    if (settled.length) {
+      const b = el('button', 'settled' + (settledOpen ? ' open' : ''), '<span>Settled · ' + settled.length + '</span><span class="chev">›</span>');
+      b.type = 'button';
+      b.addEventListener('click', () => { settledOpen = !settledOpen; renderDash(); });
+      list.appendChild(b);
+      if (settledOpen) {
+        const tree = el('div', 'tree');
+        for (const s of settled) tree.appendChild(sessionRow(s));
+        list.appendChild(tree);
+      }
+    }
+    if (workingSince.size && !dashTick) dashTick = setInterval(tickTimers, 1000);
   }
 
-  function sessionCard(s) {
-    const c = el('div', 'card' + (needsYou(s) ? ' needs' : ''));
-    c.setAttribute('role', 'button');
-    const dotCls = s.state === 'permission' ? 'permission' : isUnread(s) ? 'unread' : s.state === 'working' ? 'working' : '';
-    let preview, pcls = '';
-    if (s.state === 'permission') { preview = 'Permission requested — tap to answer'; pcls = ' warn'; }
-    else if (s.state === 'working') preview = s.lastAgent || (s.lastUser ? 'You: ' + s.lastUser : 'Working…');
-    else preview = s.lastAgent || (s.lastUser ? 'You: ' + s.lastUser : '');
-    c.innerHTML =
-      '<span class="dot ' + dotCls + '"></span>' +
-      '<div class="body"><div class="t">' + esc(sessionName(s)) + '</div>' +
-      '<div class="m">' + esc(sessionMeta(s)) + '</div>' +
-      (preview ? '<div class="p' + pcls + '">' + esc(preview) + '</div>' : '') + '</div>';
+  function moreButton(s) {
     const more = el('button', 'icon-btn small more', '<svg><use href="#i-more"/></svg>');
+    more.type = 'button';
     more.setAttribute('aria-label', 'Session actions');
     more.addEventListener('click', e => { e.stopPropagation(); sessionActions(s); });
-    c.appendChild(more);
+    return more;
+  }
+
+  // "Needs you": the question first, answer buttons under it.
+  function sessionCard(s) {
+    const c = el('div', 'card needs');
+    c.setAttribute('role', 'button');
+    const perm = s.state === 'permission';
+    const ask = perm ? (s.lastAgent ? s.lastAgent : 'Permission requested. Answer in the chat.') : (s.lastAgent || (s.lastUser ? 'You: ' + s.lastUser : ''));
+    c.innerHTML =
+      '<div class="row1"><span class="t">' + esc(sessionName(s)) + '</span>' +
+      '<span class="pill ' + (perm ? 'need">permission' : 'unread">reply') + '</span></div>' +
+      '<div class="m">' + esc(sessionMeta(s)) + '</div>' +
+      (ask ? '<div class="ask">' + esc(ask) + '</div>' : '') + '<div class="acts"></div>';
+    c.querySelector('.row1').appendChild(moreButton(s));
+    const acts = c.querySelector('.acts');
+    const open = el('button', 'sbtn pri', perm ? 'Answer' : 'Open');
+    open.type = 'button';
+    open.addEventListener('click', e => { e.stopPropagation(); navigate({ view: 'chat', pid: s.pid }); });
+    acts.appendChild(open);
+    if (!perm) {
+      const read = el('button', 'sbtn', 'Mark read');
+      read.type = 'button';
+      read.addEventListener('click', e => { e.stopPropagation(); markViewed(s); renderDash(); });
+      acts.appendChild(read);
+    }
     c.addEventListener('click', () => navigate({ view: 'chat', pid: s.pid }));
     return c;
+  }
+
+  // Session tree row: name, one faint line of context, live timer or age.
+  function sessionRow(s) {
+    const r = el('div', 'srow');
+    r.setAttribute('role', 'button');
+    const working = s.state === 'working';
+    const preview = s.lastAgent || (s.lastUser ? 'You: ' + s.lastUser : working ? 'Working…' : '');
+    const since = workingSince.get(s.pid);
+    r.innerHTML = (working ? '<span class="dot"></span>' : '') +
+      '<div class="body"><div class="t">' + esc(sessionName(s)) + '</div>' +
+      '<div class="p">' + esc([s.project || shortPath(s.cwd), preview].filter(Boolean).join(' · ')) + '</div></div>' +
+      (working && since ? '<span class="tm live" data-since="' + since + '">' + clock(Date.now() - since) + '</span>'
+        : s.lastActivity ? '<span class="tm">' + timeAgo(s.lastActivity * 1000) + '</span>' : '');
+    r.appendChild(moreButton(s));
+    r.addEventListener('click', () => navigate({ view: 'chat', pid: s.pid }));
+    return r;
   }
 
   function sessionActions(s) {
@@ -428,6 +505,7 @@
         if (r.cwd) chat.cwd = r.cwd;
         if (r.modes) { chat.modes = r.modes.availableModes || []; chat.mode = r.modes.currentModeId || null; }
         if (r.configOptions) chat.config = r.configOptions;
+        updateModelChip();
       }
       if (r.stopReason) {
         chat.promptIds.delete(msg.id);
@@ -531,9 +609,11 @@
         break;
       case 'current_mode_update':
         chat.mode = u.currentModeId || chat.mode;
+        updateModelChip();
         break;
       case 'config_option_update':
         if (u.configOptions) chat.config = u.configOptions;
+        updateModelChip();
         break;
       case 'session_info_update':
         if (u.title) { chat.title = u.title; if (live) updateChatChrome(); }
@@ -650,7 +730,33 @@
     const agent = chat.bufferName ? chat.bufferName.replace(/ @ .*$/, '') : chat.agentName;
     if (agent) parts.push(agent);
     $('chat-sub').textContent = parts.join(' · ');
+    $('chat-blob').textContent = initials(agent || chat.title || '');
+    $('prompt').placeholder = agent ? 'Message ' + agent + '…' : 'Message';
+    updateModelChip();
   }
+
+  // Composer model chip: the agent's model option, else its mode, else its name.
+  function modelOption() {
+    return chat.config.find(o => o.type === 'select' && o.options && /model/i.test((o.id || '') + ' ' + (o.name || '')));
+  }
+  function updateModelChip() {
+    const opt = modelOption();
+    let name = '';
+    if (opt) { const cur = opt.options.find(o => o.value === opt.currentValue); name = cur ? cur.name : opt.currentValue; }
+    else if (chat.modes.length) { const cur = chat.modes.find(m => m.id === chat.mode); name = cur ? cur.name : chat.mode; }
+    else name = chat.agentName;
+    $('model-name').textContent = name || '';
+    $('model-chip').hidden = !name;
+  }
+  $('model-chip').addEventListener('click', () => {
+    const opt = modelOption();
+    if (!opt) { chatMenu(); return; }
+    pickFrom(opt.name || 'Model', opt.options.map(o => ({ label: o.name, value: o.value, on: o.value === opt.currentValue })), v => {
+      wsSend({ jsonrpc: '2.0', id: nextId++, method: 'session/set_config_option', params: { sessionId: chat.sessionId, configId: opt.id, value: v } });
+      opt.currentValue = v;
+      updateModelChip();
+    });
+  });
 
   function updateChatChrome() {
     if (!chat.pid) return;
@@ -757,7 +863,14 @@
         d = el('div', 'item msg-user quotable', '<div><div class="bubble"></div><div class="meta"></div></div><span class="swipe-reply"><svg><use href="#i-reply"/></svg></span>');
         break;
       case 'agent':
-        d = el('div', 'item msg-agent quotable', '<div class="md"></div><span class="swipe-reply"><svg><use href="#i-reply"/></svg></span>');
+        d = el('div', 'item msg-agent quotable', '<div class="md"></div>' +
+          '<div class="msg-acts"><button type="button" class="act-copy" aria-label="Copy"><svg><use href="#i-copy"/></svg></button>' +
+          '<button type="button" class="act-quote" aria-label="Reply quoting this"><svg><use href="#i-reply"/></svg></button></div>' +
+          '<span class="swipe-reply"><svg><use href="#i-reply"/></svg></span>');
+        d.querySelector('.act-copy').addEventListener('click', () => {
+          navigator.clipboard.writeText(it.text || '').then(() => toast('Copied'), () => toast('Copy failed', true));
+        });
+        d.querySelector('.act-quote').addEventListener('click', () => { setQuote(quoteFromItem(it)); promptEl.focus(); });
         break;
       case 'thought':
         d = el('div', 'item tool thought', '<button class="tool-row" type="button"><span class="tool-ico">∴</span><span class="tool-title">Thinking</span><span class="tool-st"></span></button>');
@@ -1227,6 +1340,7 @@
       rows.push({ ico: '◇', label: 'Mode', val: cur ? cur.name : chat.mode, act: () => pickFrom('Mode', chat.modes.map(m => ({ label: m.name, value: m.id, on: m.id === chat.mode })), v => {
         wsSend({ jsonrpc: '2.0', id: nextId++, method: 'session/set_mode', params: { sessionId: chat.sessionId, modeId: v } });
         chat.mode = v;
+        updateModelChip();
       }) });
     }
     for (const opt of chat.config) {
@@ -1235,6 +1349,7 @@
       rows.push({ ico: '⚙', label: opt.name || opt.id, val: cur ? cur.name : opt.currentValue, act: () => pickFrom(opt.name || opt.id, opt.options.map(o => ({ label: o.name, value: o.value, on: o.value === opt.currentValue })), v => {
         wsSend({ jsonrpc: '2.0', id: nextId++, method: 'session/set_config_option', params: { sessionId: chat.sessionId, configId: opt.id, value: v } });
         opt.currentValue = v;
+        updateModelChip();
       }) });
     }
     if (chat.usage && chat.usage.size) rows.push({ ico: '◔', label: 'Context', val: Math.round(chat.usage.used / 1000) + 'k / ' + Math.round(chat.usage.size / 1000) + 'k', act() {} });
@@ -1721,6 +1836,78 @@
   $('toc-fold').addEventListener('click', () => { $('doc-body').querySelectorAll('[class*="outline-"]').forEach(d => { if (/\boutline-[2-5]\b/.test(d.className)) d.classList.add('collapsed'); }); closeSheet(); });
   $('toc-unfold').addEventListener('click', () => { $('doc-body').querySelectorAll('.collapsed').forEach(d => d.classList.remove('collapsed')); closeSheet(); });
   $('doc-back').addEventListener('click', () => history.back());
+
+  // ----------------------------------------------------------- appearance
+  // Theme, background image and its strength, kept in localStorage. The
+  // inline script in index.html applies the same settings before first paint.
+
+  const AP_KEY = 'acp-appearance', AP_DATA = 'acp-bg-data';
+  function apGet() { try { return JSON.parse(localStorage.getItem(AP_KEY) || '{}') || {}; } catch (_) { return {}; } }
+  function apApply(a) {
+    const d = document.documentElement;
+    const theme = a.theme === 'pomegranate' ? 'pomegranate' : 'hermes';
+    d.dataset.theme = theme;
+    d.dataset.bgs = a.strength === 'off' || a.strength === 'strong' ? a.strength : 'subtle';
+    let src = a.bg === 'none' ? '' : a.bg === 'custom' ? (a.url || '') : a.bg === 'upload' ? (localStorage.getItem(AP_DATA) || '') : 'static/art/pomegranate.jpg';
+    if (src && !/^data:/.test(src)) { try { src = new URL(src, location.href).href; } catch (_) { src = ''; } }
+    if (src) d.style.setProperty('--art', 'url("' + src.replace(/["\\\n]/g, '') + '")'); else d.style.removeProperty('--art');
+    const m = document.querySelector('meta[name=theme-color]');
+    if (m) m.content = theme === 'pomegranate' ? '#0E0A0A' : '#03042A';
+  }
+  function apRender() {
+    const a = apGet(), bg = a.bg || 'pomegranate';
+    const mark = (id, v) => $(id).querySelectorAll('button[data-v]').forEach(b => b.classList.toggle('on', b.dataset.v === v));
+    mark('ap-theme', a.theme || 'hermes');
+    mark('ap-bg', bg);
+    mark('ap-strength', a.strength || 'subtle');
+    $('ap-url-row').hidden = $('ap-url-note').hidden = bg !== 'custom';
+    if (document.activeElement !== $('ap-bg-url')) $('ap-bg-url').value = a.url || '';
+  }
+  function apSave(patch) {
+    const a = Object.assign(apGet(), patch);
+    try { localStorage.setItem(AP_KEY, JSON.stringify(a)); } catch (e) { toast('Could not save: ' + e.message, true); }
+    apApply(a);
+    apRender();
+  }
+  const segPick = (id, key) => $(id).addEventListener('click', e => {
+    const b = e.target.closest('button[data-v]');
+    if (b) apSave({ [key]: b.dataset.v });
+  });
+  segPick('ap-theme', 'theme');
+  segPick('ap-strength', 'strength');
+  $('ap-bg').addEventListener('click', e => {
+    const b = e.target.closest('button[data-v]');
+    if (!b || b.dataset.v === 'upload') return;
+    apSave({ bg: b.dataset.v });
+    if (b.dataset.v === 'custom') $('ap-bg-url').focus();
+  });
+  const useUrl = () => apSave({ bg: 'custom', url: $('ap-bg-url').value.trim() });
+  $('ap-bg-apply').addEventListener('click', useUrl);
+  $('ap-bg-url').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); useUrl(); } });
+  // An uploaded image is scaled to at most 1080x1920 and kept as a JPEG data:
+  // URL (the CSP allows data: images; blob: would be blocked).
+  $('ap-bg-file').addEventListener('change', e => {
+    const f = e.target.files && e.target.files[0];
+    e.target.value = '';
+    if (!f) return;
+    const rd = new FileReader();
+    rd.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        const k = Math.min(1, 1080 / img.naturalWidth, 1920 / img.naturalHeight);
+        const c = document.createElement('canvas');
+        c.width = Math.max(1, Math.round(img.naturalWidth * k)); c.height = Math.max(1, Math.round(img.naturalHeight * k));
+        c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+        try { localStorage.setItem(AP_DATA, c.toDataURL('image/jpeg', 0.82)); } catch (_) { toast('Image too large to keep', true); return; }
+        apSave({ bg: 'upload' });
+      };
+      img.onerror = () => toast('Not an image', true);
+      img.src = rd.result;
+    };
+    rd.readAsDataURL(f);
+  });
+  $('dash-settings').addEventListener('click', () => { apRender(); openSheet('sheet-appearance'); });
+  apApply(apGet());
 
   // ------------------------------------------------------------ lifecycle
 

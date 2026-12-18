@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
-<meta name="theme-color" content="#2E3440">
+<meta name="theme-color" content="#03042A">
 <meta name="color-scheme" content="dark">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -15,6 +15,19 @@
 <link rel="apple-touch-icon" href="static/icons/icon-192.png">
 <link rel="stylesheet" href="static/vendor/katex/katex.min.css">
 <link rel="stylesheet" href="static/app.css">
+<script nonce="__CSP_NONCE__">
+// Appearance before first paint (theme, background, strength); app.js owns the sheet.
+(function () {
+  var a = {}; try { a = JSON.parse(localStorage.getItem('acp-appearance') || '{}') || {}; } catch (_) {}
+  var d = document.documentElement, theme = a.theme === 'pomegranate' ? 'pomegranate' : 'hermes';
+  d.dataset.theme = theme;
+  d.dataset.bgs = a.strength === 'off' || a.strength === 'strong' ? a.strength : 'subtle';
+  var src = a.bg === 'none' ? '' : a.bg === 'custom' ? (a.url || '') : a.bg === 'upload' ? (localStorage.getItem('acp-bg-data') || '') : 'static/art/pomegranate.jpg';
+  if (src && !/^data:/.test(src)) { try { src = new URL(src, location.href).href; } catch (_) { src = ''; } }
+  if (src) d.style.setProperty('--art', 'url("' + src.replace(/["\\\n]/g, '') + '")');
+  var m = document.querySelector('meta[name=theme-color]'); if (m) m.content = theme === 'pomegranate' ? '#0E0A0A' : '#03042A';
+})();
+</script>
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -31,13 +44,18 @@
   <symbol id="i-doc" viewBox="0 0 24 24"><path d="M7 3h7l5 5v13H7z M14 3v5h5 M10 13h6 M10 17h6" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></symbol>
   <symbol id="i-toc" viewBox="0 0 24 24"><path d="M5 6h14M8 12h11M11 18h8" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></symbol>
   <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16v4z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M13 20h7" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></g></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/></g></symbol>
   <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></symbol>
 </svg>
+
+<div class="bg-art" aria-hidden="true"><div class="art"></div><div class="lines"></div><div class="vignette"></div></div>
 
 <div id="app">
   <!-- Dashboard -->
   <section id="dash" class="view active" aria-label="Sessions">
     <header class="bar">
+      <button class="icon-btn" id="dash-settings" aria-label="Appearance"><svg><use href="#i-gear"/></svg></button>
       <div class="bar-title">
         <h1>Agents</h1>
         <div class="bar-sub" id="dash-sub">Loading…</div>
@@ -49,7 +67,7 @@
     <footer class="dock">
       <button class="dock-btn" id="dock-reports"><svg><use href="#i-doc"/></svg>Reports</button>
       <button class="dock-btn" id="dock-capture"><svg><use href="#i-capture"/></svg>Capture</button>
-      <button class="dock-btn primary" id="dock-new"><svg><use href="#i-plus"/></svg>New</button>
+      <button class="dock-btn primary" id="dock-new" aria-label="New agent"><svg><use href="#i-plus"/></svg><span class="lbl">New</span></button>
     </footer>
   </section>
 
@@ -57,6 +75,7 @@
   <section id="chat" class="view" aria-label="Chat">
     <header class="bar">
       <button class="icon-btn" id="chat-back" aria-label="All sessions"><svg><use href="#i-back"/></svg></button>
+      <span class="blob" id="chat-blob" aria-hidden="true">• •</span>
       <div class="bar-title" id="chat-title-wrap">
         <h1 id="chat-title">Session</h1>
         <div class="bar-sub"><span class="conn-dot" id="conn-dot"></span><span id="chat-sub"></span></div>
@@ -79,10 +98,14 @@
       <button class="icon-btn small" id="quote-clear" aria-label="Remove quote"><svg><use href="#i-x"/></svg></button>
     </div>
     <form id="composer" class="composer" autocomplete="off">
-      <button type="button" class="icon-btn" id="pad-toggle" aria-label="Quick replies"><svg><use href="#i-keys"/></svg></button>
       <textarea id="prompt" rows="1" placeholder="Message" enterkeyhint="enter" autocapitalize="sentences" spellcheck="true"></textarea>
-      <button type="button" class="send-btn stop" id="stop-btn" aria-label="Stop" hidden><svg><use href="#i-stop"/></svg></button>
-      <button type="submit" class="send-btn" id="send-btn" aria-label="Send" disabled><svg><use href="#i-send"/></svg></button>
+      <div class="composer-row">
+        <button type="button" class="icon-btn" id="pad-toggle" aria-label="Quick replies"><svg><use href="#i-plus"/></svg></button>
+        <button type="button" class="model-chip" id="model-chip" aria-label="Model and mode" hidden><i>✷</i><span id="model-name"></span></button>
+        <span class="spacer"></span>
+        <button type="button" class="send-btn stop" id="stop-btn" aria-label="Stop" hidden><svg><use href="#i-stop"/></svg></button>
+        <button type="submit" class="send-btn" id="send-btn" aria-label="Send" disabled><svg><use href="#i-send"/></svg></button>
+      </div>
     </form>
   </section>
 
@@ -189,6 +212,35 @@
     <button class="row-btn" id="conflict-copy">Copy my text <small>to the clipboard</small></button>
   </div>
   <div class="sheet-actions"><button class="btn ghost" data-close>Cancel</button></div>
+</section>
+
+<section class="sheet" id="sheet-appearance" aria-label="Appearance" role="dialog">
+  <div class="grip"></div>
+  <div class="sheet-head"><h2>Appearance</h2></div>
+  <div class="ap-h">Theme</div>
+  <div class="seg" id="ap-theme">
+    <button type="button" data-v="hermes"><span class="sw sw-hermes"></span>Hermes</button>
+    <button type="button" data-v="pomegranate"><span class="sw sw-pomegranate"></span>Pomegranate</button>
+  </div>
+  <div class="ap-h">Background</div>
+  <div class="seg" id="ap-bg">
+    <button type="button" data-v="pomegranate">Pomegranate</button>
+    <button type="button" data-v="none">None</button>
+    <button type="button" data-v="custom">URL</button>
+    <label class="ap-file"><button type="button" data-v="upload" tabindex="-1">Upload image…</button><input type="file" id="ap-bg-file" accept="image/*" aria-label="Upload a background image"></label>
+  </div>
+  <div class="ap-url" id="ap-url-row" hidden>
+    <input type="url" id="ap-bg-url" placeholder="static/art/… or data:…" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done">
+    <button type="button" class="chip" id="ap-bg-apply">Use</button>
+  </div>
+  <div class="ap-note" id="ap-url-note" hidden>Only same-origin or data: images load (the page's security policy blocks other hosts).</div>
+  <div class="ap-h">Background strength</div>
+  <div class="seg" id="ap-strength">
+    <button type="button" data-v="off">Off</button>
+    <button type="button" data-v="subtle">Subtle</button>
+    <button type="button" data-v="strong">Strong</button>
+  </div>
+  <div class="sheet-actions"><button class="btn" data-close>Done</button></div>
 </section>
 
 <div id="toast" role="status"></div>
