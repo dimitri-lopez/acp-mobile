@@ -711,6 +711,11 @@ func summarizeReplay(info *sessionInfo, lines [][]byte) {
 				busy = true
 			case "turn_complete":
 				busy = false
+			case "available_commands_update":
+				// Hermes sends this right after session/new, load and resume;
+				// a resumed session's replayed history ends here, with no
+				// turn_complete, and must not read as a running turn.
+				busy = false
 			}
 		case msg.Result != nil:
 			var res struct {

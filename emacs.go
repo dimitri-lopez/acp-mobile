@@ -229,6 +229,9 @@ func spawnElisp(dir string) string {
     (lambda (dir)
       (condition-case err
           (let ((default-directory (file-name-as-directory dir)))
+            ;; Doom loads agent-shell lazily: a fresh daemon lacks agent-shell-start.
+            (require 'agent-shell)
+            (require 'agent-shell-hermes nil t)
             (save-window-excursion
               (agent-shell-start :config (agent-shell-hermes-make-agent-config))))
         (error (message "acp-mobile spawn failed: %%S" err))))

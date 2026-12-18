@@ -802,20 +802,29 @@ func handleHistoryPreview(w http.ResponseWriter, r *http.Request) {
 
 // resumeElisp opens an agent-shell buffer resuming Hermes session id in dir.
 // Like spawn, the work is deferred with run-at-time so emacsclient returns at
-// once. agent-shell-session-strategy is bound to 'new so that, if the
-// resume fails, agent-shell starts a fresh session instead of opening a
-// session picker in the (frameless) daemon. The command goes through the
-// user's acp-multiplex advice, so the buffer shows up in /api/sessions.
+// once. agent-shell is required first: Doom loads it lazily, so in a fresh
+// daemon agent-shell-start is not defined yet. The user's
+// dl/agent-session-ensure is preferred: it reuses a live buffer for the
+// session, starts in the background (:no-focus) and resumes strictly (a failed
+// resume kills the buffer instead of starting a new session). The fallback
+// binds agent-shell-session-strategy to 'new so a failed resume can never open
+// a session picker in the frameless daemon. Both paths go through the user's
+// acp-multiplex advice, so the buffer shows up in /api/sessions.
 func resumeElisp(dir, id string) string {
 	return fmt.Sprintf(`(progn
   (run-at-time 0 nil
     (lambda (dir id)
       (condition-case err
-          (let ((default-directory (file-name-as-directory dir))
-                (agent-shell-session-strategy 'new))
-            (save-window-excursion
-              (agent-shell-start :config (agent-shell-hermes-make-agent-config)
-                                 :session-id id)))
+          (progn
+            (require 'agent-shell)
+            (require 'agent-shell-hermes nil t)
+            (let ((default-directory (file-name-as-directory dir))
+                  (agent-shell-session-strategy 'new))
+              (save-window-excursion
+                (if (fboundp 'dl/agent-session-ensure)
+                    (dl/agent-session-ensure id 'hermes dir)
+                  (agent-shell-start :config (agent-shell-hermes-make-agent-config)
+                                     :session-id id)))))
         (error (message "acp-mobile resume failed: %%S" err))))
     %s %s)
   t)`, elispString(dir), elispString(id))

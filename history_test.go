@@ -314,7 +314,8 @@ func TestHandleResume(t *testing.T) {
 	e := exprs[0]
 	home, _ := os.UserHomeDir()
 	for _, want := range []string{"run-at-time 0 nil", ":session-id id", "(agent-shell-session-strategy 'new)",
-		`"20261212_114318_8cfbed0b"`, elispString(home), "save-window-excursion", "condition-case"} {
+		`"20261212_114318_8cfbed0b"`, elispString(home), "save-window-excursion", "condition-case",
+		"(require 'agent-shell)", "(dl/agent-session-ensure id 'hermes dir)"} {
 		if !strings.Contains(e, want) {
 			t.Errorf("resume elisp lacks %q:\n%s", want, e)
 		}
@@ -381,5 +382,17 @@ func TestSummarizeReplaySessionIDFromUpdates(t *testing.T) {
 	})
 	if info.SessionID != "20261212_114318_8cfbed0b" {
 		t.Fatalf("sessionId = %q", info.SessionID)
+	}
+}
+
+func TestSummarizeReplayResumedSessionIsIdle(t *testing.T) {
+	var info sessionInfo
+	summarizeReplay(&info, [][]byte{
+		[]byte(`{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"local-aa","update":{"sessionUpdate":"user_message_chunk","content":{"type":"text","text":"ping"}}}}`),
+		[]byte(`{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"local-aa","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"pong"}}}}`),
+		[]byte(`{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"local-aa","update":{"sessionUpdate":"available_commands_update","availableCommands":[]}}}`),
+	})
+	if info.State != "idle" || info.LastAgent != "pong" {
+		t.Fatalf("state = %q, lastAgent = %q", info.State, info.LastAgent)
 	}
 }
