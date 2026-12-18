@@ -1,3 +1,5 @@
+// Run from ~/.hermes/cache/scratch/jsd (puppeteer-core lives there) against a dev instance:
+//   node read-e2e.js $CHROMIUM "$(cat $STATE/link)" $OUTDIR
 // Read tab e2e: list, open paper (not focused), scroll ~40%, reload,
 // restore (localStorage, then server only), paper⇄card flip, screenshots.
 // node read-e2e.js CHROMIUM LINK OUTDIR
