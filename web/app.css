@@ -483,3 +483,24 @@ svg { width: 22px; height: 22px; flex: none; }
    (app.js marks them .hs); otherwise the chat's swipe gestures win. */
 .md pre, .md .table-wrap, .md .math-display, .tool-body, .perm .detail { touch-action: pan-y; }
 .hs { touch-action: pan-x pan-y !important; }
+
+/* ---------- Editor ---------- */
+.editor-host { flex: 1; min-height: 0; position: relative; overflow: hidden; }
+.editor-host .cm-editor { height: 100%; }
+.editor-host .edit-msg { padding: 24px 16px; color: var(--fg-dim); }
+.editor-host .edit-msg.err { color: var(--red); }
+#edit h1.dirty::before { content: "\25CF  "; color: var(--yellow); }
+.save-btn {
+  flex: none; height: 38px; padding: 0 16px; margin: 0 4px; border-radius: 12px;
+  border: 1px solid var(--n8); background: var(--n8); color: var(--n0); font-weight: 650; cursor: pointer;
+}
+.save-btn:disabled { background: transparent; border-color: var(--n3); color: var(--fg-faint); }
+.save-btn.busy { opacity: .6; }
+.sheet-msg { margin: 0 0 10px; color: var(--fg-dim); font-size: 14px; }
+.row-btn {
+  display: block; width: 100%; text-align: left; padding: 13px 14px; margin: 0 0 8px;
+  border-radius: 12px; border: 1px solid var(--n3); background: var(--n2); font-weight: 600; cursor: pointer;
+}
+.row-btn small { display: block; font-weight: 400; font-size: 13px; color: var(--fg-dim); }
+.row-btn.warn { border-color: var(--orange); }
+.md .org-path { text-decoration: underline dotted var(--n7); text-underline-offset: 3px; cursor: pointer; color: var(--n7); }

@@ -66,7 +66,7 @@
   // Views and sheets are history entries so Android's back gesture works.
 
   const state = { view: 'dash' };
-  const VIEWS = ['dash', 'chat', 'reports', 'doc'];
+  const VIEWS = ['dash', 'chat', 'reports', 'doc', 'edit'];
 
   function showView(name) {
     for (const v of VIEWS) $(v).classList.toggle('active', v === name);
@@ -86,6 +86,9 @@
       if (chat.pid !== st.pid) openChat(st.pid);
     } else if (st.view === 'doc' && st.path) {
       if (docState.path !== st.path) loadDoc(st.path);
+    } else if (st.view === 'edit' && st.path) {
+      if (edit.path !== st.path) loadEdit(st.path);
+      else { document.title = edit.path.split('/').pop(); refreshEditIfChanged(); }
     } else if (st.view === 'reports') {
       loadReports();
     } else if (st.view === 'dash') {
@@ -99,7 +102,7 @@
     const st = e.state || { view: 'dash' };
     if (openSheetId && !st.sheet) { hideSheet(); }
     if (st.sheet) return; // forward into a sheet entry: ignore
-    if (st.view !== state.view || (st.view === 'chat' && st.pid !== chat.pid) || (st.view === 'doc' && st.path !== docState.path)) applyState(st);
+    if (st.view !== state.view || (st.view === 'chat' && st.pid !== chat.pid) || (st.view === 'doc' && st.path !== docState.path) || (st.view === 'edit' && st.path !== edit.path)) applyState(st);
   });
 
   // ---------------------------------------------------------------- sheets
@@ -1093,7 +1096,7 @@
       navigator.clipboard.writeText(code ? code.textContent : '').then(() => toast('Copied'), () => toast('Copy failed', true));
       return;
     }
-    if (handleDocLink(e, chat.cwd)) return;
+    if (handleDocLink(e, chat.cwd, openEdit)) return;
   });
 
   // ------------------------------------------------------------ gestures
@@ -1408,6 +1411,7 @@
 
   async function loadDoc(path) {
     docState.path = path;
+    docState.real = null;
     const body = $('doc-body');
     const name = path.split('/').pop();
     $('doc-title').textContent = name;
@@ -1421,6 +1425,7 @@
       const r = await api('api/org?path=' + encodeURIComponent(path), undefined, 'GET');
       if (docState.path !== path) return;
       docState.dir = r.path.replace(/\/[^/]+$/, '');
+      docState.real = r.path;
       if (r.title) { $('doc-title').textContent = r.title; document.title = r.title; }
       if (r.markdown !== undefined) {
         body.textContent = '';
@@ -1475,8 +1480,9 @@
     t.scrollIntoView({ block: 'start' });
   }
 
-  // Opens .org/.md paths (links or `code` paths) in the document viewer.
-  function handleDocLink(e, baseDir) {
+  // Opens .org/.md paths (links, `code` paths, bare paths in text) with
+  // open (default: the document viewer; chat passes the editor).
+  function handleDocLink(e, baseDir, open) {
     let p = null;
     const a = e.target.closest('a');
     if (a) {
@@ -1485,15 +1491,209 @@
       const clean = decodeURIComponent(href.replace(/^file:\/\//, '').replace(/[#?].*$/, ''));
       if (/\.(org|md)$/i.test(clean)) p = clean;
     } else {
-      const c = e.target.closest('code.org-path');
+      const c = e.target.closest('code.org-path, .org-path');
       if (c) p = c.textContent.trim();
     }
     if (!p) return false;
     e.preventDefault();
     if (!p.startsWith('/') && !p.startsWith('~')) p = (baseDir || '~') + '/' + p.replace(/^\.\//, '');
-    openDoc(p);
+    (open || openDoc)(p);
     return true;
   }
+
+
+  // ------------------------------------------------------------- editor
+  // CodeMirror (lazy-loaded bundle) over /api/doc. Saving goes through the
+  // Emacs daemon with the version the text was loaded at; a 409 opens the
+  // conflict sheet. Unsaved text is mirrored to localStorage so a reload or
+  // a killed tab doesn't lose it.
+
+  const edit = { path: null, real: null, version: null, saved: '', cm: null, dirty: false, saving: false, conflict: null };
+  let editorLib = null;
+  function loadEditorLib() {
+    if (window.AcpEditor) return Promise.resolve();
+    if (!editorLib) {
+      editorLib = new Promise((resolve, reject) => {
+        const s = document.createElement('script');
+        s.src = 'static/vendor/codemirror.bundle.js';
+        s.onload = resolve;
+        s.onerror = () => { editorLib = null; reject(new Error('editor failed to load')); };
+        document.head.appendChild(s);
+      });
+    }
+    return editorLib;
+  }
+
+  function openEdit(path) { navigate({ view: 'edit', path }); }
+  const draftKey = p => 'acp-draft:' + p;
+
+  function editMsg(text, isErr) {
+    const host = $('edit-host');
+    if (edit.cm) { edit.cm.destroy(); edit.cm = null; }
+    host.textContent = '';
+    const d = el('div', 'edit-msg' + (isErr ? ' err' : ''));
+    d.textContent = text;
+    host.appendChild(d);
+  }
+
+  function setDirty(v) {
+    edit.dirty = v;
+    $('edit-title').classList.toggle('dirty', v);
+    $('edit-save').disabled = !v || edit.saving;
+  }
+
+  let draftTimer, dirtyTimer;
+  function onEditChange() {
+    if (!edit.dirty) setDirty(true);
+    clearTimeout(dirtyTimer);
+    dirtyTimer = setTimeout(() => {
+      if (!edit.cm) return;
+      const text = edit.cm.getText();
+      const clean = text.length === edit.saved.length && text === edit.saved;
+      if (clean !== !edit.dirty) setDirty(!clean);
+      clearTimeout(draftTimer);
+      draftTimer = setTimeout(() => {
+        try {
+          if (clean) localStorage.removeItem(draftKey(edit.real));
+          else localStorage.setItem(draftKey(edit.real), JSON.stringify({ version: edit.version, text, t: Date.now() }));
+        } catch (_) { /* quota: the draft is best effort */ }
+      }, 600);
+    }, 250);
+  }
+
+  async function loadEdit(path) {
+    if (edit.dirty && edit.path !== path && !confirm('Discard unsaved edits to ' + (edit.path || '').split('/').pop() + '?')) {
+      history.replaceState({ view: 'edit', path: edit.path }, '');
+      return;
+    }
+    edit.path = path; edit.real = null; edit.version = null; edit.saved = '';
+    setDirty(false);
+    const name = path.split('/').pop();
+    $('edit-title').textContent = name;
+    $('edit-sub').textContent = shortPath(path.replace(/\/[^/]+$/, ''));
+    document.title = name;
+    editMsg('Opening…');
+    let r;
+    try {
+      [r] = await Promise.all([api('api/doc?path=' + encodeURIComponent(path), undefined, 'GET'), loadEditorLib()]);
+    } catch (e) {
+      if (edit.path === path) editMsg(e.message, true);
+      return;
+    }
+    if (edit.path !== path) return;
+    edit.real = r.path; edit.version = r.version; edit.saved = r.text;
+    $('edit-sub').textContent = shortPath(r.path.replace(/\/[^/]+$/, ''));
+    $('edit-host').textContent = '';
+    edit.cm = AcpEditor.create($('edit-host'), { doc: r.text, path: r.path, onChange: onEditChange, onSave: saveEdit });
+    let draft = null;
+    try { draft = JSON.parse(localStorage.getItem(draftKey(r.path)) || 'null'); } catch (_) { }
+    if (draft && typeof draft.text === 'string' && draft.text !== r.text) {
+      if (draft.version === r.version) {
+        edit.cm.setText(draft.text, r.path);
+        setDirty(true);
+        toast('Restored unsaved draft');
+      } else {
+        showConflict({ error: 'Your unsaved draft is from an older version of this file.', reason: 'draft', text: r.text, version: r.version }, draft.text);
+      }
+    }
+  }
+
+  // Re-entering a clean editor: reload only if the file changed meanwhile,
+  // so scroll position and undo history survive a trip to the viewer.
+  async function refreshEditIfChanged() {
+    if (!edit.cm || !edit.real || edit.dirty || edit.saving) return;
+    try {
+      const r = await api('api/doc?path=' + encodeURIComponent(edit.real), undefined, 'GET');
+      if (r.version !== edit.version && !edit.dirty && edit.real === r.path) {
+        edit.version = r.version; edit.saved = r.text;
+        edit.cm.setText(r.text, r.path);
+        setDirty(false);
+        toast('Reloaded: file changed');
+      }
+    } catch (_) { }
+  }
+
+  async function saveEdit() {
+    if (!edit.cm || !edit.real || edit.saving) return;
+    const text = edit.cm.getText();
+    edit.saving = true;
+    $('edit-save').disabled = true;
+    $('edit-save').classList.add('busy');
+    $('edit-save').textContent = 'Saving…';
+    try {
+      const res = await fetch('api/doc', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ path: edit.real, text, version: edit.version }),
+      });
+      let j = {};
+      try { j = await res.json(); } catch (_) { j = { error: res.statusText }; }
+      if (res.status === 409) { showConflict(j, text); return; }
+      if (!res.ok) throw new Error(j.error || ('HTTP ' + res.status));
+      edit.version = j.version;
+      edit.saved = j.text !== undefined ? j.text : text;
+      if (j.text !== undefined && edit.cm.getText() === text) {
+        // Emacs' save hooks changed the text: show what is on disk.
+        const v = edit.cm.view;
+        v.dispatch({ changes: { from: 0, to: v.state.doc.length, insert: j.text } });
+      }
+      const now = edit.cm.getText();
+      setDirty(now !== edit.saved);
+      if (!edit.dirty) try { localStorage.removeItem(draftKey(edit.real)); } catch (_) { }
+      toast('Saved');
+    } catch (e) {
+      toast('Save failed: ' + e.message, true);
+    } finally {
+      edit.saving = false;
+      $('edit-save').classList.remove('busy');
+      $('edit-save').textContent = 'Save';
+      $('edit-save').disabled = !edit.dirty;
+    }
+  }
+
+  function showConflict(j, mine) {
+    edit.conflict = { text: j.text, version: j.version, mine, reason: j.reason };
+    const emacs = j.reason === 'emacs-modified';
+    $('conflict-title').textContent = emacs ? 'Unsaved in Emacs' : j.reason === 'draft' ? 'Old draft' : 'Changed elsewhere';
+    $('conflict-msg').textContent = emacs
+      ? 'The file has unsaved edits in an Emacs buffer. Save or revert it there, then retry, or reload what is on disk.'
+      : j.reason === 'draft' ? j.error : 'The file changed since you opened it.';
+    $('conflict-overwrite').firstChild.textContent = emacs ? 'Retry ' : 'Overwrite ';
+    openSheet('sheet-conflict');
+  }
+
+  $('conflict-reload').addEventListener('click', () => {
+    const c = edit.conflict;
+    if (!c || !edit.cm) return closeSheet();
+    edit.version = c.version; edit.saved = c.text;
+    edit.cm.setText(c.text, edit.real);
+    setDirty(false);
+    try { localStorage.removeItem(draftKey(edit.real)); } catch (_) { }
+    closeSheet();
+    toast('Reloaded');
+  });
+  $('conflict-overwrite').addEventListener('click', () => {
+    const c = edit.conflict;
+    if (!c || !edit.cm) return closeSheet();
+    if (edit.cm.getText() !== c.mine) edit.cm.setText(c.mine, edit.real);
+    if (c.reason !== 'emacs-modified') edit.version = c.version;
+    setDirty(true);
+    closeSheet();
+    saveEdit();
+  });
+  $('conflict-copy').addEventListener('click', () => {
+    const c = edit.conflict;
+    if (!c) return;
+    navigator.clipboard.writeText(c.mine).then(() => toast('Copied my text'), () => toast('Copy failed', true));
+  });
+
+  $('edit-save').addEventListener('click', saveEdit);
+  $('edit-back').addEventListener('click', () => {
+    if (edit.dirty && !confirm('Leave with unsaved edits? They stay as a draft on this phone.')) return;
+    history.back();
+  });
+  $('edit-view').addEventListener('click', () => { if (edit.path) openDoc(edit.real || edit.path); });
+  $('doc-edit').addEventListener('click', () => { if (docState.path) openEdit(docState.real || docState.path); });
+  window.addEventListener('beforeunload', e => { if (edit.dirty) { e.preventDefault(); e.returnValue = ''; } });
 
   function openToc() {
     const list = $('toc-list');
@@ -1551,6 +1751,7 @@
     const pid = +params.get('pid');
     if (pid && sessions.some(s => s.pid === pid)) navigate({ view: 'chat', pid });
     if (params.get('doc')) openDoc(params.get('doc'));
+    if (params.get('edit')) openEdit(params.get('edit'));
     if (params.get('view') === 'reports') navigate({ view: 'reports' });
   });
   if (params.get('capture')) setTimeout(openCapture, 100);
@@ -1583,5 +1784,5 @@
   measureComposer();
 
   // Exposed for tests and debugging.
-  window.AcpApp = { chat, handle, finishReplay, sessions: () => sessions, refreshSessions, openDoc, openCapture, openWaiting, navigate, setQuote };
+  window.AcpApp = { chat, handle, finishReplay, sessions: () => sessions, refreshSessions, openDoc, openCapture, openWaiting, navigate, setQuote, openEdit, edit };
 })();

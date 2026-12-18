@@ -30,6 +30,7 @@
   <symbol id="i-reply" viewBox="0 0 24 24"><path d="M10 8L5 12l5 4M5 12h9a5 5 0 0 1 5 5v1" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
   <symbol id="i-doc" viewBox="0 0 24 24"><path d="M7 3h7l5 5v13H7z M14 3v5h5 M10 13h6 M10 17h6" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></symbol>
   <symbol id="i-toc" viewBox="0 0 24 24"><path d="M5 6h14M8 12h11M11 18h8" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></symbol>
+  <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16v4z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M13 20h7" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
   <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></symbol>
 </svg>
 
@@ -101,10 +102,22 @@
     <header class="bar">
       <button class="icon-btn" id="doc-back" aria-label="Back"><svg><use href="#i-back"/></svg></button>
       <div class="bar-title"><h1 id="doc-title">Document</h1><div class="bar-sub" id="doc-sub"></div></div>
+      <button class="icon-btn" id="doc-edit" aria-label="Edit"><svg><use href="#i-edit"/></svg></button>
       <button class="icon-btn" id="doc-toc" aria-label="Contents"><svg><use href="#i-toc"/></svg></button>
       <button class="icon-btn" id="doc-capture" aria-label="Quick capture"><svg><use href="#i-capture"/></svg></button>
     </header>
     <main id="doc-scroll" class="scroll"><article id="doc-body" class="md org"></article></main>
+  </section>
+
+  <!-- Editor (CodeMirror 6, saved through the Emacs daemon) -->
+  <section id="edit" class="view" aria-label="Editor">
+    <header class="bar">
+      <button class="icon-btn" id="edit-back" aria-label="Back"><svg><use href="#i-back"/></svg></button>
+      <div class="bar-title"><h1 id="edit-title">File</h1><div class="bar-sub" id="edit-sub"></div></div>
+      <button class="icon-btn" id="edit-view" aria-label="Read-only view"><svg><use href="#i-doc"/></svg></button>
+      <button class="save-btn" id="edit-save" disabled>Save</button>
+    </header>
+    <main id="edit-host" class="editor-host"></main>
   </section>
 </div>
 
@@ -164,6 +177,18 @@
   </div>
   <div id="files-list" class="sheet-list scroll"></div>
   <pre id="files-view" class="file-view scroll" hidden></pre>
+</section>
+
+<section class="sheet" id="sheet-conflict" aria-label="Save conflict" role="dialog">
+  <div class="grip"></div>
+  <div class="sheet-head"><h2 id="conflict-title">Changed elsewhere</h2></div>
+  <p class="sheet-msg" id="conflict-msg"></p>
+  <div class="sheet-list">
+    <button class="row-btn" id="conflict-reload">Reload <small>lose my edits</small></button>
+    <button class="row-btn warn" id="conflict-overwrite">Overwrite <small>keep my text, replace the file</small></button>
+    <button class="row-btn" id="conflict-copy">Copy my text <small>to the clipboard</small></button>
+  </div>
+  <div class="sheet-actions"><button class="btn ghost" data-close>Cancel</button></div>
 </section>
 
 <div id="toast" role="status"></div>

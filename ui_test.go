@@ -196,6 +196,7 @@ func TestWebRoutes(t *testing.T) {
 
 	for path, ctype := range map[string]string{
 		"/static/app.js":                                      "javascript",
+		"/static/vendor/codemirror.bundle.js":                 "javascript",
 		"/static/vendor/katex/katex.min.css":                  "text/css",
 		"/static/vendor/katex/fonts/KaTeX_Main-Regular.woff2": "font/woff2",
 		"/manifest.json":                                      "manifest",
