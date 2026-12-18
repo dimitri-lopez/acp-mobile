@@ -249,6 +249,7 @@ func main() {
 	mux.HandleFunc("/api/reports", handleReports)
 	mux.HandleFunc("/api/org", handleOrg)
 	mux.HandleFunc("/api/doc", handleDoc)
+	mux.HandleFunc("/api/file", handleFile)
 	mux.HandleFunc("/files/list", handleFileList)
 	mux.HandleFunc("/files/read", handleFileRead)
 

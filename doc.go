@@ -65,6 +65,9 @@ type docState struct {
 	Text    string `json:"text"`
 	Version string `json:"version"`
 	Mtime   int64  `json:"mtime"`
+	// Writable is false when the server cannot write the file; the org
+	// view then opens read-only.
+	Writable bool `json:"writable"`
 }
 
 func readDocState(real string) (docState, error) {
@@ -76,7 +79,7 @@ func readDocState(real string) (docState, error) {
 	if fi, err := os.Stat(real); err == nil {
 		mtime = fi.ModTime().UnixMilli()
 	}
-	return docState{Path: real, Text: string(data), Version: docVersion(data), Mtime: mtime}, nil
+	return docState{Path: real, Text: string(data), Version: docVersion(data), Mtime: mtime, Writable: docWritable(real)}, nil
 }
 
 // docSaveElisp visits file, refuses when its buffer has unsaved edits or
