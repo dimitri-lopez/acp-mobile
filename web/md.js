@@ -136,7 +136,44 @@
     if (cls) div.className = cls;
     div.innerHTML = html;
     fillMath(div, table);
+    linkifyPaths(div);
     return div;
+  }
+
+  // linkifyPaths wraps bare .org/.md paths in plain text (~/notes/x.org,
+  // /abs/y.md, ./z.org, docs/plan.org, README.md) in span.org-path so a tap
+  // can open them. Code, links and math are left alone (code spans are
+  // marked by the codespan renderer instead). A trailing :line is not part
+  // of the path; a sentence-ending period is not either.
+  const PATH_RE = /(?<![^\s(\[{"'\u201c\u2018*_])((?:~|\.{1,2})?\/?(?:[\p{L}\p{N}_@%+=.-]+\/)*[\p{L}\p{N}_@%+=-][\p{L}\p{N}_@%+=.-]*\.(?:org|md))(?=$|[\s)\]}"'\u201d\u2019,;:!?*_]|\.(?:$|\s))/gu;
+  function linkifyPaths(root) {
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+      acceptNode(n) {
+        const p = n.parentElement;
+        if (!p || p.closest('pre, code, a, .katex, .math-display, .org-path, button')) return NodeFilter.FILTER_REJECT;
+        return /\.(org|md)\b/.test(n.nodeValue) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP;
+      },
+    });
+    const nodes = [];
+    while (walker.nextNode()) nodes.push(walker.currentNode);
+    for (const n of nodes) {
+      const s = n.nodeValue;
+      PATH_RE.lastIndex = 0;
+      let last = 0, m, frag = null;
+      while ((m = PATH_RE.exec(s))) {
+        frag = frag || document.createDocumentFragment();
+        frag.appendChild(document.createTextNode(s.slice(last, m.index)));
+        const span = document.createElement('span');
+        span.className = 'org-path';
+        span.setAttribute('role', 'link');
+        span.textContent = m[1];
+        frag.appendChild(span);
+        last = m.index + m[0].length;
+      }
+      if (!frag) continue;
+      frag.appendChild(document.createTextNode(s.slice(last)));
+      n.parentNode.replaceChild(frag, n);
+    }
   }
 
   // renderInto renders markdown text into el, reusing unchanged blocks.
@@ -203,5 +240,5 @@
 
   function sanitize(html) { return DOMPurify.sanitize(html, PURIFY); }
 
-  window.AcpMd = { renderInto, renderMathInText, sanitize, escapeHTML };
+  window.AcpMd = { renderInto, renderMathInText, sanitize, escapeHTML, linkifyPaths };
 })();
