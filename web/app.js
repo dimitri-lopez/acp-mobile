@@ -483,7 +483,7 @@
     if (!n) { inner.textContent = ''; n = el('div', 'replay-note'); inner.appendChild(n); }
     const k = chat.replayBuf.length;
     n.innerHTML = '<span class="hp-spin" aria-hidden="true"></span><span>Loading latest messages…' +
-      (k ? ' <small>' + k + ' received</small>' : '') + '</span>';
+      (k >= 20 ? ' <small>' + k + ' received</small>' : '') + '</span>';
   }
 
   function finishReplay() {
