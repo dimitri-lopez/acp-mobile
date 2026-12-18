@@ -1,0 +1,14 @@
+{
+  "name": "acp-mobile-editor",
+  "private": true,
+  "description": "CodeMirror 6 bundle for the acp-mobile org/markdown editor (built by scripts/build-editor.sh)",
+  "dependencies": {
+    "@codemirror/commands": "^6.7.0",
+    "@codemirror/lang-markdown": "^6.3.0",
+    "@codemirror/language": "^6.10.0",
+    "@codemirror/search": "^6.5.0",
+    "@codemirror/state": "^6.4.0",
+    "@codemirror/view": "^6.34.0",
+    "@lezer/highlight": "^1.2.0"
+  }
+}
