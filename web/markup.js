@@ -50,6 +50,7 @@
       '<div class="mk-note-foot"><button type="button" class="mk-done" id="mk-note-done">Done</button></div>' +
     '</div>' +
     '<div class="mk-bar" id="mk-bar" role="toolbar" aria-label="Mark up">' +
+      '<span class="mk-grip" id="mk-grip" title="Drag to move">⠿</span>' +
       '<button type="button" data-mk="pin" class="on">Pin</button>' +
       '<button type="button" data-mk="ink">Ink</button>' +
       '<button type="button" data-mk="undo">Undo</button>' +
@@ -59,6 +60,32 @@
       '<button type="button" data-mk="next" class="primary">Next</button>' +
     '</div>';
   document.body.appendChild(root);
+  // Floating toolbar: drag the grip to move it anywhere (so it never covers
+  // what you want to pin); double-tap the grip to dock it back.
+  (() => {
+    const bar = root.querySelector('#mk-bar'), grip = root.querySelector('#mk-grip');
+    let sx = 0, sy = 0, bx = 0, by = 0, drag = false, lastTap = 0;
+    const place = (x, y) => {
+      const w = bar.offsetWidth, h = bar.offsetHeight;
+      x = Math.max(4, Math.min(innerWidth - w - 4, x)); y = Math.max(4, Math.min(innerHeight - h - 4, y));
+      bar.classList.add('floating'); bar.style.left = x + 'px'; bar.style.top = y + 'px';
+    };
+    grip.addEventListener('pointerdown', e => {
+      e.preventDefault(); e.stopPropagation();
+      const r = bar.getBoundingClientRect();
+      sx = e.clientX; sy = e.clientY; bx = r.left; by = r.top; drag = true;
+      grip.setPointerCapture(e.pointerId);
+    });
+    grip.addEventListener('pointermove', e => { if (drag) { e.stopPropagation(); place(bx + e.clientX - sx, by + e.clientY - sy); } });
+    grip.addEventListener('pointerup', e => {
+      e.stopPropagation(); drag = false;
+      const now = Date.now();
+      if (Math.abs(e.clientX - sx) < 4 && Math.abs(e.clientY - sy) < 4 && now - lastTap < 350) {
+        bar.classList.remove('floating'); bar.style.left = bar.style.top = '';
+      }
+      lastTap = now;
+    });
+  })();
   const canvas = root.querySelector('.mk-ink');
   const boxes = root.querySelector('.mk-boxes');
   const pinsEl = root.querySelector('.mk-pins');

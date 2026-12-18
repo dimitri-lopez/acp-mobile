@@ -856,8 +856,24 @@
     });
   });
 
+  // Tap the chat title to rename the session (Hermes keeps the title).
+  $('chat-title').addEventListener('click', async () => {
+    const id = chat.sessionId;
+    if (!id || !/^(\d{8}_\d{6}_[0-9a-f]+|local-[0-9a-f]+)$/.test(id)) { toast('Only Hermes sessions can be renamed', true); return; }
+    const t = prompt('Session title', chat.title || '');
+    if (t == null || !t.trim() || t.trim() === chat.title) return;
+    try {
+      const r = await api('api/rename', { sessionId: id, title: t.trim() });
+      chat.title = r.title;
+      const s = sessions.find(x => x.pid === chat.pid); if (s) s.sessionTitle = r.title;
+      updateChatChrome(); toast('Renamed');
+    } catch (e) { toast('Rename failed: ' + e.message, true); }
+  });
+
   function updateChatChrome() {
     if (!chat.pid) return;
+    const live = sessions.find(x => x.pid === chat.pid);
+    if (live && live.sessionTitle) chat.title = live.sessionTitle;
     const title = chat.title || chat.bufferName || 'Session';
     $('chat-title').textContent = title;
     if (state.view === 'chat') document.title = title;
