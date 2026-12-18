@@ -1,0 +1,654 @@
+package main
+
+// --- Read: papers to read, their LLM cards, and a shared reading position ---
+//
+// GET  /api/read                    → {items:[readItem], roots}
+// GET  /api/read/position?path=P    → readPosition (or {} when none)
+// POST /api/read/position {path, heading, line, fraction, scroll, at}
+// POST /api/read/mark {path, status: "done"|"unread"|""}
+//
+// Papers live in <readRoot>/<key>/paper.org with an optional card.org (an
+// LLM reading card whose "* Gist" bullets summarise the paper) and figures.
+// Org notes tagged :article: under articleRoots are a second, cheap source.
+// Files are only read; positions and marks live in <state>/read-state.json
+// so the phone and the tablet share them.
+
+import (
+	"bufio"
+	"encoding/json"
+	"io/fs"
+	"net/http"
+	"os"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+)
+
+const readListName = "embers-reading-list.org"
+
+func readRoots() []string {
+	roots := appConfig.ReadRoots
+	if len(roots) == 0 {
+		roots = []string{"~/Dropbox/notes/llm-plans/papers"}
+	}
+	return cleanRoots(roots)
+}
+
+func articleRoots() []string {
+	if appConfig.ArticleRoots == nil {
+		return cleanRoots([]string{"~/Dropbox/notes"})
+	}
+	return cleanRoots(appConfig.ArticleRoots)
+}
+
+func cleanRoots(in []string) []string {
+	var out []string
+	seen := map[string]bool{}
+	for _, r := range in {
+		p := filepath.Clean(expandHome(r))
+		if !filepath.IsAbs(p) || seen[p] {
+			continue
+		}
+		seen[p] = true
+		out = append(out, p)
+	}
+	return out
+}
+
+// readAllowedRoots bounds every Read path: the read roots, the article
+// roots, and whatever the org view may already open (docRoots).
+func readAllowedRoots() []string {
+	return append(append(readRoots(), articleRoots()...), docRoots()...)
+}
+
+type readProgress struct {
+	Fraction float64 `json:"fraction"`
+	Heading  string  `json:"heading,omitempty"`
+	Updated  int64   `json:"updated,omitempty"`
+}
+
+type readItem struct {
+	Key       string        `json:"key"`
+	Kind      string        `json:"kind"` // "paper" | "article"
+	Title     string        `json:"title"`
+	Authors   string        `json:"authors,omitempty"`
+	Year      string        `json:"year,omitempty"`
+	Source    string        `json:"source,omitempty"`
+	PaperPath string        `json:"paperPath"`
+	CardPath  string        `json:"cardPath,omitempty"`
+	Gist      []string      `json:"gist,omitempty"`
+	Figures   int           `json:"figures"`
+	Words     int           `json:"words"`
+	Minutes   int           `json:"minutes"`
+	Progress  *readProgress `json:"progress,omitempty"`
+	Status    string        `json:"status"`          // unread | reading | done
+	Order     int           `json:"order,omitempty"` // 1-based position in the reading list, 0 = not listed
+	Mtime     int64         `json:"mtime"`
+}
+
+// --- parsing ---
+
+var (
+	reYear     = regexp.MustCompile(`\b(19|20)\d{2}\b`)
+	reImgLink  = regexp.MustCompile(`(?i)\[\[(?:file:)?[^\]]+\.(?:png|jpe?g|gif|webp|svg|pdf)\]`)
+	reOrgLink  = regexp.MustCompile(`\[\[(?:[^\]]*)\]\[([^\]]*)\]\]`)
+	reBareLink = regexp.MustCompile(`\[\[([^\]]*)\]\]`)
+)
+
+// orgKeywords returns the #+KEY: values (lower-case keys) from the head.
+func orgKeywords(text string) map[string]string {
+	kw := map[string]string{}
+	for i, line := range strings.SplitN(text, "\n", 60) {
+		if i >= 59 {
+			break
+		}
+		t := strings.TrimSpace(line)
+		if !strings.HasPrefix(t, "#+") {
+			if strings.HasPrefix(t, "* ") {
+				break
+			}
+			continue
+		}
+		k, v, ok := strings.Cut(t[2:], ":")
+		if !ok {
+			continue
+		}
+		k = strings.ToLower(strings.TrimSpace(k))
+		if _, dup := kw[k]; !dup {
+			kw[k] = strings.TrimSpace(v)
+		}
+	}
+	return kw
+}
+
+func plainOrg(s string) string {
+	s = reOrgLink.ReplaceAllString(s, "$1")
+	return strings.TrimSpace(reBareLink.ReplaceAllString(s, "$1"))
+}
+
+// cardGist returns the first n top-level bullets under "* Gist".
+func cardGist(text string, n int) []string {
+	var out []string
+	in := false
+	cur := ""
+	flush := func() {
+		if cur != "" {
+			out = append(out, plainOrg(cur))
+			cur = ""
+		}
+	}
+	for _, line := range strings.Split(text, "\n") {
+		if strings.HasPrefix(line, "*") && strings.HasPrefix(strings.TrimLeft(line, "*"), " ") {
+			if in {
+				break
+			}
+			in = strings.EqualFold(strings.TrimSpace(strings.TrimLeft(line, "*")), "gist")
+			continue
+		}
+		if !in {
+			continue
+		}
+		switch {
+		case strings.HasPrefix(line, "- ") || strings.HasPrefix(line, "+ "):
+			flush()
+			if len(out) >= n {
+				return out
+			}
+			cur = strings.TrimSpace(line[2:])
+		case cur != "" && strings.HasPrefix(line, "  ") && strings.TrimSpace(line) != "":
+			cur += " " + strings.TrimSpace(line)
+		case strings.TrimSpace(line) == "":
+			flush()
+		}
+	}
+	flush()
+	if len(out) > n {
+		out = out[:n]
+	}
+	return out
+}
+
+func countWords(text string) int {
+	n := 0
+	for _, line := range strings.Split(text, "\n") {
+		t := strings.TrimSpace(line)
+		if strings.HasPrefix(t, "#+") || strings.HasPrefix(t, ":") {
+			continue // keywords, drawers and properties
+		}
+		n += len(strings.Fields(t))
+	}
+	return n
+}
+
+func hasTag(filetags, tag string) bool {
+	for _, t := range strings.FieldsFunc(filetags, func(r rune) bool { return r == ':' || r == ' ' }) {
+		if strings.EqualFold(t, tag) {
+			return true
+		}
+	}
+	return false
+}
+
+// --- mtime cache of parsed items ---
+
+type readCacheEntry struct {
+	stamp string
+	item  readItem
+}
+
+var readCache = struct {
+	sync.Mutex
+	m        map[string]readCacheEntry
+	articles []string
+	artAt    time.Time
+	list     string
+	listStmp string
+}{m: map[string]readCacheEntry{}}
+
+func fileStamp(paths ...string) string {
+	var b strings.Builder
+	for _, p := range paths {
+		if fi, err := os.Stat(p); err == nil {
+			b.WriteString(fi.ModTime().Format(time.RFC3339Nano))
+			b.WriteByte(' ')
+		} else {
+			b.WriteString("- ")
+		}
+	}
+	return b.String()
+}
+
+func parsePaper(dir string) (readItem, bool) {
+	paper := filepath.Join(dir, "paper.org")
+	card := filepath.Join(dir, "card.org")
+	stamp := fileStamp(paper, card)
+	readCache.Lock()
+	if e, ok := readCache.m[paper]; ok && e.stamp == stamp {
+		readCache.Unlock()
+		return e.item, true
+	}
+	readCache.Unlock()
+	data, err := os.ReadFile(paper)
+	if err != nil || len(data) > maxDocBytes {
+		return readItem{}, false
+	}
+	text := string(data)
+	kw := orgKeywords(text)
+	it := readItem{Key: filepath.Base(dir), Kind: "paper", PaperPath: paper,
+		Title: plainOrg(kw["title"]), Authors: kw["author"], Source: kw["source"]}
+	if it.Title == "" {
+		it.Title = it.Key
+	}
+	if y := reYear.FindString(it.Authors); y != "" {
+		it.Year = y
+	} else if y := reYear.FindString(it.Key); y != "" {
+		it.Year = y
+	}
+	// "Aygün, …, Brenner (2025; v3 May 2026)": the year lives in the chip.
+	if i := strings.Index(it.Authors, " ("); i > 0 {
+		it.Authors = it.Authors[:i]
+	}
+	it.Figures = len(reImgLink.FindAllString(text, -1))
+	it.Words = countWords(text)
+	it.Minutes = (it.Words + 229) / 230
+	if cd, err := os.ReadFile(card); err == nil {
+		it.CardPath = card
+		it.Gist = cardGist(string(cd), 3)
+	}
+	if fi, err := os.Stat(paper); err == nil {
+		it.Mtime = fi.ModTime().Unix()
+	}
+	readCache.Lock()
+	readCache.m[paper] = readCacheEntry{stamp, it}
+	readCache.Unlock()
+	return it, true
+}
+
+func parseArticle(p string) (readItem, bool) {
+	stamp := fileStamp(p)
+	readCache.Lock()
+	if e, ok := readCache.m[p]; ok && e.stamp == stamp {
+		readCache.Unlock()
+		return e.item, true
+	}
+	readCache.Unlock()
+	data, err := os.ReadFile(p)
+	if err != nil || len(data) > maxDocBytes {
+		return readItem{}, false
+	}
+	text := string(data)
+	kw := orgKeywords(text)
+	it := readItem{Key: strings.TrimSuffix(filepath.Base(p), ".org"), Kind: "article", PaperPath: p,
+		Title: plainOrg(kw["title"]), Authors: kw["author"], Source: kw["source"]}
+	if it.Title == "" {
+		it.Title = it.Key
+	}
+	if y := reYear.FindString(kw["date"]); y != "" {
+		it.Year = y
+	}
+	it.Figures = len(reImgLink.FindAllString(text, -1))
+	it.Words = countWords(text)
+	it.Minutes = (it.Words + 229) / 230
+	if fi, err := os.Stat(p); err == nil {
+		it.Mtime = fi.ModTime().Unix()
+	}
+	readCache.Lock()
+	readCache.m[p] = readCacheEntry{stamp, it}
+	readCache.Unlock()
+	return it, true
+}
+
+// articlePaths walks articleRoots for .org files whose #+filetags carry
+// :article:. The walk reads only each file's head and is cached for a
+// minute (the notes tree has thousands of files).
+func articlePaths() []string {
+	readCache.Lock()
+	if time.Since(readCache.artAt) < time.Minute && readCache.articles != nil {
+		out := readCache.articles
+		readCache.Unlock()
+		return out
+	}
+	readCache.Unlock()
+	out := []string{}
+	skip := map[string]bool{}
+	for _, r := range readRoots() {
+		skip[r] = true
+	}
+	for _, root := range articleRoots() {
+		filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+			if err != nil {
+				return nil
+			}
+			if d.IsDir() {
+				if p != root && (strings.HasPrefix(d.Name(), ".") || skip[p]) {
+					return filepath.SkipDir
+				}
+				return nil
+			}
+			if !strings.HasSuffix(d.Name(), ".org") || strings.HasPrefix(d.Name(), ".") {
+				return nil
+			}
+			if headHasArticleTag(p) {
+				out = append(out, p)
+			}
+			return nil
+		})
+	}
+	readCache.Lock()
+	readCache.articles, readCache.artAt = out, time.Now()
+	readCache.Unlock()
+	return out
+}
+
+func headHasArticleTag(p string) bool {
+	f, err := os.Open(p)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	sc := bufio.NewScanner(f)
+	sc.Buffer(make([]byte, 16*1024), 64*1024)
+	for i := 0; i < 15 && sc.Scan(); i++ {
+		t := strings.TrimSpace(sc.Text())
+		if len(t) > 11 && strings.EqualFold(t[:11], "#+filetags:") {
+			return hasTag(t[11:], "article")
+		}
+		if strings.HasPrefix(t, "* ") {
+			break
+		}
+	}
+	return false
+}
+
+// readingListOrder maps each key to its 1-based rank: the order in which
+// keys first appear in <root>/embers-reading-list.org.
+func readingListOrder(keys []string) map[string]int {
+	text := ""
+	for _, r := range readRoots() {
+		if b, err := os.ReadFile(filepath.Join(r, readListName)); err == nil {
+			text += string(b) + "\n"
+		}
+	}
+	type kp struct {
+		k string
+		i int
+	}
+	var found []kp
+	for _, k := range keys {
+		if i := strings.Index(text, k); i >= 0 && k != "" {
+			found = append(found, kp{k, i})
+		}
+	}
+	sort.Slice(found, func(a, b int) bool { return found[a].i < found[b].i })
+	out := map[string]int{}
+	for n, f := range found {
+		out[f.k] = n + 1
+	}
+	return out
+}
+
+func listReadItems() []readItem {
+	var items []readItem
+	seen := map[string]bool{}
+	for _, root := range readRoots() {
+		ents, err := os.ReadDir(root)
+		if err != nil {
+			continue
+		}
+		for _, e := range ents {
+			dir := filepath.Join(root, e.Name())
+			if !e.IsDir() && e.Type()&fs.ModeSymlink == 0 {
+				continue
+			}
+			if it, ok := parsePaper(dir); ok && !seen[it.PaperPath] {
+				seen[it.PaperPath] = true
+				items = append(items, it)
+			}
+		}
+	}
+	for _, p := range articlePaths() {
+		if it, ok := parseArticle(p); ok && !seen[p] {
+			seen[p] = true
+			items = append(items, it)
+		}
+	}
+	keys := make([]string, len(items))
+	for i, it := range items {
+		keys[i] = it.Key
+	}
+	order := readingListOrder(keys)
+	st := loadReadState()
+	for i := range items {
+		it := &items[i]
+		it.Order = order[it.Key]
+		if pos, ok := st.Positions[readKey(it.PaperPath)]; ok {
+			it.Progress = &readProgress{Fraction: pos.Fraction, Heading: pos.Heading, Updated: pos.At}
+		}
+		it.Status = itemStatus(st, it)
+	}
+	sort.SliceStable(items, func(a, b int) bool {
+		oa, ob := items[a].Order, items[b].Order
+		if (oa == 0) != (ob == 0) {
+			return oa != 0
+		}
+		if oa != ob {
+			return oa < ob
+		}
+		return items[a].Mtime > items[b].Mtime
+	})
+	return items
+}
+
+func itemStatus(st readState, it *readItem) string {
+	switch st.Marks[readKey(it.PaperPath)] {
+	case "done":
+		return "done"
+	case "unread":
+		return "unread"
+	}
+	if it.Progress == nil || it.Progress.Fraction < 0.02 {
+		return "unread"
+	}
+	if it.Progress.Fraction >= 0.98 {
+		return "done"
+	}
+	return "reading"
+}
+
+// --- state: positions and marks ---
+
+type readPosition struct {
+	Path     string  `json:"path"`
+	Heading  string  `json:"heading,omitempty"`
+	Line     int     `json:"line"`
+	Fraction float64 `json:"fraction"` // reading progress (0..1) through the doc
+	Scroll   float64 `json:"scroll"`   // scrollTop / scrollHeight
+	Offset   float64 `json:"offset"`   // px of the top line above the viewport top
+	At       int64   `json:"at"`       // ms since epoch, client clock
+}
+
+type readState struct {
+	Positions map[string]readPosition `json:"positions"`
+	Marks     map[string]string       `json:"marks"`
+}
+
+var readStateMu sync.Mutex
+
+func readStatePath() string { return filepath.Join(stateDir(), "read-state.json") }
+
+// readKey is the canonical key for a doc: its real path.
+func readKey(p string) string {
+	if r, err := filepath.EvalSymlinks(p); err == nil {
+		return r
+	}
+	return filepath.Clean(p)
+}
+
+func loadReadState() readState {
+	readStateMu.Lock()
+	defer readStateMu.Unlock()
+	return loadReadStateLocked()
+}
+
+func loadReadStateLocked() readState {
+	var st readState
+	if b, err := os.ReadFile(readStatePath()); err == nil {
+		json.Unmarshal(b, &st)
+	}
+	if st.Positions == nil {
+		st.Positions = map[string]readPosition{}
+	}
+	if st.Marks == nil {
+		st.Marks = map[string]string{}
+	}
+	return st
+}
+
+func updateReadState(f func(*readState)) error {
+	readStateMu.Lock()
+	defer readStateMu.Unlock()
+	st := loadReadStateLocked()
+	f(&st)
+	return writeJSONAtomic(readStatePath(), st)
+}
+
+// resolveReadPath: an existing .org/.md file inside the Read roots (or the
+// org view's roots), symlinks resolved, no traversal outside.
+func resolveReadPath(p string) (string, int, error) {
+	if !isDocName(p) {
+		return "", http.StatusBadRequest, errString("not an .org or .md file")
+	}
+	real, err := resolveDocPath(p, readAllowedRoots())
+	if err != nil {
+		if err.Error() == "not found" {
+			return "", http.StatusNotFound, err
+		}
+		return "", http.StatusForbidden, err
+	}
+	return real, 0, nil
+}
+
+type errString string
+
+func (e errString) Error() string { return string(e) }
+
+func clamp01(f float64) float64 {
+	if f < 0 || f != f {
+		return 0
+	}
+	if f > 1 {
+		return 1
+	}
+	return f
+}
+
+func handleRead(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	writeJSON(w, map[string]interface{}{"items": listReadItems(), "roots": readRoots()})
+}
+
+func handleReadPosition(w http.ResponseWriter, r *http.Request) {
+	switch r.Method {
+	case http.MethodGet:
+		real, code, err := resolveReadPath(r.URL.Query().Get("path"))
+		if err != nil {
+			writeJSONError(w, code, err.Error())
+			return
+		}
+		st := loadReadState()
+		if pos, ok := st.Positions[real]; ok {
+			writeJSON(w, pos)
+			return
+		}
+		writeJSON(w, map[string]interface{}{"path": real})
+	case http.MethodPost:
+		r.Body = http.MaxBytesReader(w, r.Body, 16<<10)
+		var pos readPosition
+		if err := json.NewDecoder(r.Body).Decode(&pos); err != nil {
+			writeJSONError(w, http.StatusBadRequest, "invalid request body")
+			return
+		}
+		real, code, err := resolveReadPath(pos.Path)
+		if err != nil {
+			writeJSONError(w, code, err.Error())
+			return
+		}
+		pos.Path = real
+		pos.Fraction, pos.Scroll = clamp01(pos.Fraction), clamp01(pos.Scroll)
+		if len(pos.Heading) > 300 {
+			pos.Heading = pos.Heading[:300]
+		}
+		if pos.Line < 1 {
+			pos.Line = 1
+		}
+		if pos.At <= 0 {
+			pos.At = time.Now().UnixMilli()
+		}
+		stale := false
+		err = updateReadState(func(st *readState) {
+			// Last writer wins by client time: an old tab flushing on
+			// pagehide must not drag the other device back.
+			if old, ok := st.Positions[real]; ok && old.At > pos.At {
+				stale = true
+				return
+			}
+			st.Positions[real] = pos
+			if st.Marks[real] == "unread" {
+				delete(st.Marks, real)
+			}
+		})
+		if err != nil {
+			writeJSONError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		writeJSON(w, map[string]interface{}{"ok": true, "stale": stale, "path": real})
+	default:
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+	}
+}
+
+func handleReadMark(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	var req struct {
+		Path   string `json:"path"`
+		Status string `json:"status"`
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 16<<10)
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeJSONError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	if req.Status != "done" && req.Status != "unread" && req.Status != "" {
+		writeJSONError(w, http.StatusBadRequest, "status must be done, unread or empty")
+		return
+	}
+	real, code, err := resolveReadPath(req.Path)
+	if err != nil {
+		writeJSONError(w, code, err.Error())
+		return
+	}
+	err = updateReadState(func(st *readState) {
+		if req.Status == "" {
+			delete(st.Marks, real)
+		} else {
+			st.Marks[real] = req.Status
+		}
+		if req.Status == "unread" {
+			delete(st.Positions, real) // start over
+		}
+	})
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, map[string]interface{}{"ok": true, "path": real, "status": req.Status})
+}

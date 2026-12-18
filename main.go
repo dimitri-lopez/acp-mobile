@@ -42,6 +42,12 @@ type config struct {
 	// MarkupDir is where Mark up reports are saved (default
 	// ~/Dropbox/agent-markup); it is always listed as a report root.
 	MarkupDir string `json:"markupDir"`
+	// ReadRoots hold paper folders (<key>/paper.org + card.org) for the
+	// Read tab (default ~/Dropbox/notes/llm-plans/papers).
+	ReadRoots []string `json:"readRoots"`
+	// ArticleRoots are scanned for .org notes tagged :article: (default
+	// ~/Dropbox/notes; an empty list turns the scan off).
+	ArticleRoots []string `json:"articleRoots"`
 }
 
 var appConfig config
@@ -253,6 +259,9 @@ func main() {
 	mux.HandleFunc("/api/reports", handleReports)
 	mux.HandleFunc("/api/org", handleOrg)
 	mux.HandleFunc("/api/doc", handleDoc)
+	mux.HandleFunc("/api/read", handleRead)
+	mux.HandleFunc("/api/read/position", handleReadPosition)
+	mux.HandleFunc("/api/read/mark", handleReadMark)
 	mux.HandleFunc("/api/history", handleHistory)
 	mux.HandleFunc("/api/history/preview", handleHistoryPreview)
 	mux.HandleFunc("/api/resume", handleResume)

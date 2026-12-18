@@ -287,6 +287,8 @@ var docRoots = func() []string {
 	for _, r := range reportRoots() {
 		roots = append(roots, r.Path)
 	}
+	roots = append(roots, readRoots()...)
+	roots = append(roots, articleRoots()...)
 	return append(roots, allowedRoots()...)
 }
 
