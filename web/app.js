@@ -85,7 +85,8 @@
     if (st.view === 'chat' && st.pid) {
       if (chat.pid !== st.pid) openChat(st.pid);
     } else if (st.view === 'doc' && st.path) {
-      if (docState.path !== st.path) loadDoc(st.path);
+      if (docState.path !== st.path) loadDoc(st.path, st.anchor);
+      else if (st.anchor) jumpToAnchor(st.anchor);
     } else if (st.view === 'edit' && st.path) {
       if (edit.path !== st.path) loadEdit(st.path);
       else { document.title = edit.path.split('/').pop(); refreshEditIfChanged(); }
@@ -1529,9 +1530,23 @@
   // ------------------------------------------------------ document viewer
 
   const docState = { path: null };
-  function openDoc(path) { navigate({ view: 'doc', path }); }
+  function openDoc(path, anchor) { navigate(anchor ? { view: 'doc', path, anchor } : { view: 'doc', path }); }
 
-  async function loadDoc(path) {
+  // Org links like paper.org::*Heading export as paper.org#heading-slug;
+  // find the element by id, else the heading whose text slugs to the anchor.
+  const slug = s => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+  function jumpToAnchor(anchor) {
+    const body = $('doc-body');
+    let t = null;
+    try { t = body.querySelector('#' + CSS.escape(anchor)); } catch (_) {}
+    if (!t) {
+      const want = slug(anchor.replace(/^\*/, ''));
+      t = [...body.querySelectorAll('h1, h2, h3, h4, h5, h6')].find(h => slug(h.textContent) === want || slug(h.textContent).endsWith(want));
+    }
+    if (t) revealAndScroll(t); else toast('Heading not found: ' + anchor);
+  }
+
+  async function loadDoc(path, anchor) {
     docState.path = path;
     docState.real = null;
     const body = $('doc-body');
@@ -1560,6 +1575,7 @@
         postprocessOrg(body);
       }
       markHS(body);
+      if (anchor) requestAnimationFrame(() => jumpToAnchor(anchor));
     } catch (e) {
       if (docState.path === path) body.innerHTML = '<div class="err">' + esc(e.message) + '</div>';
     }
@@ -1605,12 +1621,14 @@
   // Opens .org/.md paths (links, `code` paths, bare paths in text) with
   // open (default: the document viewer; chat passes the editor).
   function handleDocLink(e, baseDir, open) {
-    let p = null;
+    let p = null, anchor = null;
     const a = e.target.closest('a');
     if (a) {
       const href = a.getAttribute('href') || '';
       if (/^https?:/i.test(href)) return false;
-      const clean = decodeURIComponent(href.replace(/^file:\/\//, '').replace(/[#?].*$/, ''));
+      const m = href.match(/(?:#|::)(.+)$/);
+      if (m) anchor = decodeURIComponent(m[1]);
+      const clean = decodeURIComponent(href.replace(/^file:\/\//, '').replace(/(::|[#?]).*$/, ''));
       if (/\.(org|md)$/i.test(clean)) p = clean;
     } else {
       const c = e.target.closest('code.org-path, .org-path');
@@ -1619,7 +1637,7 @@
     if (!p) return false;
     e.preventDefault();
     if (!p.startsWith('/') && !p.startsWith('~')) p = (baseDir || '~') + '/' + p.replace(/^\.\//, '');
-    (open || openDoc)(p);
+    if (open) open(p); else openDoc(p, anchor);
     return true;
   }
 

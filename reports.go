@@ -153,7 +153,9 @@ func handleReports(w http.ResponseWriter, r *http.Request) {
 	for _, rt := range reportRoots() {
 		roots = append(roots, rt.Path)
 	}
-	writeJSON(w, map[string]interface{}{"reports": listReports(), "roots": roots})
+	reports := listReports()
+	prewarmReports(reports, 12)
+	writeJSON(w, map[string]interface{}{"reports": reports, "roots": roots})
 }
 
 // resolveDocPath validates that p (absolute or ~/...) names a regular file
@@ -182,7 +184,11 @@ func resolveDocPath(p string, roots []string) (string, error) {
 // agents and must not run code in the daemon. LaTeX is left verbatim
 // (\( \), \[ \]) for KaTeX in the browser.
 func orgExportElisp(src, out string) string {
-	return fmt.Sprintf(`(let* ((src %s) (out %s)
+	// Libraries load before the let*: in `emacs --batch --eval` the form is
+	// lexical, so binding org variables before their defvar would make them
+	// lexical and the bindings would not reach org.
+	return fmt.Sprintf(`(progn (require 'ox-html) (require 'ob-core) (require 'oc)
+(let* ((src %s) (out %s)
        (org-export-with-sub-superscripts '{})
        (org-html-with-latex 'verbatim)
        (org-export-with-toc nil)
@@ -203,10 +209,16 @@ func orgExportElisp(src, out string) string {
     (insert-file-contents src)
     (setq default-directory (file-name-directory src))
     (delay-mode-hooks (org-mode))
-    (setq html (org-export-as 'html nil nil t)))
+    ;; A citation processor configured for Emacs (a CSL style file that is not
+    ;; installed here) must not make the whole document unreadable: retry with
+    ;; org-cite's built-in basic processor.
+    (setq html (condition-case nil
+                   (org-export-as 'html nil nil t)
+                 (error (let ((org-cite-export-processors '((t basic))))
+                          (org-export-as 'html nil nil t))))))
   (let ((coding-system-for-write 'utf-8))
     (with-temp-file out (insert html)))
-  t)`, elispString(src), elispString(out))
+  t))`, elispString(src), elispString(out))
 }
 
 type orgCacheEntry struct {
@@ -231,6 +243,12 @@ func renderOrg(ctx context.Context, real string) (string, error) {
 		return c.html, nil
 	}
 	orgCacheMu.Unlock()
+	if html, ok := readDiskCache(real, fi); ok {
+		orgCacheMu.Lock()
+		orgCache[real] = orgCacheEntry{mtime: fi.ModTime(), size: fi.Size(), html: html}
+		orgCacheMu.Unlock()
+		return html, nil
+	}
 
 	tmp, err := os.CreateTemp("", "acp-mobile-org-*.html")
 	if err != nil {
@@ -239,7 +257,7 @@ func renderOrg(ctx context.Context, real string) (string, error) {
 	tmp.Close()
 	defer os.Remove(tmp.Name())
 
-	out, err := runEmacs(ctx, orgExportElisp(real, tmp.Name()))
+	out, err := runEmacsBatch(ctx, orgExportElisp(real, tmp.Name()))
 	if err != nil {
 		return "", fmt.Errorf("%v: %s", err, strings.TrimSpace(string(out)))
 	}
@@ -254,6 +272,7 @@ func renderOrg(ctx context.Context, real string) (string, error) {
 	}
 	orgCache[real] = orgCacheEntry{mtime: fi.ModTime(), size: fi.Size(), html: html}
 	orgCacheMu.Unlock()
+	writeDiskCache(real, fi, html)
 	return html, nil
 }
 

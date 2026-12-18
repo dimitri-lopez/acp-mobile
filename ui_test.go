@@ -16,12 +16,13 @@ import (
 // stubEmacs replaces runEmacs for the duration of a test.
 func stubEmacs(t *testing.T, fn func(expr string) (string, error)) {
 	t.Helper()
-	orig := runEmacs
+	orig, origBatch := runEmacs, runEmacsBatch
 	runEmacs = func(ctx context.Context, expr string) ([]byte, error) {
 		out, err := fn(expr)
 		return []byte(out), err
 	}
-	t.Cleanup(func() { runEmacs = orig })
+	runEmacsBatch = runEmacs
+	t.Cleanup(func() { runEmacs, runEmacsBatch = orig, origBatch })
 }
 
 func postJSON(h http.HandlerFunc, body string) *httptest.ResponseRecorder {

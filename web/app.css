@@ -691,3 +691,7 @@ svg { width: 22px; height: 22px; flex: none; }
   .sheet { max-width: 640px; margin: 0 auto; }
 }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+
+/* Editor text uses the reading font, like the viewer, so switching views
+   doesn't jump between faces; org tables and code keep monospace in M2. */
+.editor-host .cm-editor .cm-scroller { font-family: var(--font-read); font-size: var(--read-size, 17px); line-height: 1.6; }

@@ -41,6 +41,31 @@ var runEmacs = func(ctx context.Context, expr string) ([]byte, error) {
 	}
 }
 
+// runEmacsBatch evaluates an elisp form in a fresh `emacs -Q --batch`
+// process instead of the user's daemon. Used for org->HTML export: a long or
+// prompting export must never freeze the live Emacs (batch mode answers or
+// errors on prompts, and the context timeout kills the process). Tests stub it.
+var runEmacsBatch = func(ctx context.Context, expr string) ([]byte, error) {
+	cmd := command("emacs", "-Q", "--batch", "--eval", expr)
+	out := make(chan struct{})
+	var data []byte
+	var err error
+	go func() {
+		data, err = cmd.CombinedOutput()
+		close(out)
+	}()
+	select {
+	case <-out:
+		return data, err
+	case <-ctx.Done():
+		if cmd.Process != nil {
+			cmd.Process.Kill()
+		}
+		<-out
+		return data, fmt.Errorf("org export timed out")
+	}
+}
+
 // elispString renders s as an elisp string literal.
 func elispString(s string) string {
 	var b strings.Builder
