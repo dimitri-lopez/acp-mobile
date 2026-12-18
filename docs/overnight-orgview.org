@@ -1,0 +1,57 @@
+#+title: Overnight build: one org view (branch orgview)
+#+date: 2026-12-18
+
+* What changed
+Reading and editing are now one view: =.org= and =.md= files open in CodeMirror with the org rendered in place, and the line under the caret shows its raw text (org-appear).
+There is no switch between a reader and an editor, and no Emacs export to read: opening a file is one =GET /api/doc= (40–60 ms for the 200 KB paper once the bundle is cached).
+Both old routes, ={view:'doc'}= and ={view:'edit'}=, open the same view, so report rows, the file browser, chat path chips and =?doc= / =?edit= links all land there.
+The old Emacs HTML export is still reachable as a fallback: ⋯ menu → Rendered export.
+
+* What works (verified headlessly at 412 px, both themes)
+Headings: ◇ replaces the stars, level colours and sizes from the theme tokens, org-indent of the body under each heading, tap ◇ (or Tab on a heading) to fold, ▼ marks a folded heading.
+TODO/NEXT/DONE as pills, including custom keywords from =#+TODO:= lines (board.org's SLIP and FILED render); priorities; tags as small right-aligned boxes.
+Planning lines (SCHEDULED/DEADLINE/CLOSED) with dates as pills; inline timestamps as pills too.
+Lists: – bullets, numbered items, hanging indent for wrapped lines, □/☑ checkboxes drawn in CSS; tapping a box toggles it without opening the keyboard.
+Emphasis =*b* /i/ _u_ +s+ =v= ~c~= with markers hidden except on the caret line; citations =[cite:@…]= and footnotes as small chips.
+Links show their description; tapping a web link opens it outside, a =file:x.org::*Heading= link opens that file here and jumps to the heading, =[[*Heading]]= and =[[#custom-id]]= jump inside the file, Back returns to the previous file.
+=#+title:= as a big title (also used for the top bar), other =#+keywords= faded mono, drawers and comments faded.
+src/example blocks on the block background in mono with a language label; quote/verse blocks in the reading font with a rule; tables in mono.
+Math: KaTeX for =\( \)=, =$ $=, =\[ \]= and =$$ $$=, multi-line display blocks (=\[= … =\]= over several lines, =\begin{env}=) as centred block widgets; on the caret line the raw TeX shows with a live rendered preview under it.
+Images: =[[file:fig.png]]= / =[[./fig.jpg]]= (and markdown =![](x.png)=) render inline through the new =GET /api/file= (images only, under docRoots, Last-Modified + private max-age, SVG sandboxed).
+Saving: Save button and Ctrl/Cmd-S, through the Emacs daemon with the sha256 version check; the conflict sheet and localStorage drafts are unchanged. Files the server cannot write open read-only (no keyboard, Save hidden).
+Snippets: his laas table from the round-3 prototype (=mk=, =km=, =RR=, =;a=, =~p=, =//=, =phd=, …) with text-only / math-only conditions and the caret at =$0=; they fire on typed keys and after an IME composition ends (swipe word commits), and word keys only at a word start (=remk= stays).
+Markdown: # headings with ◇ and folding, lists and checkboxes, code fences, emphasis, links, images, =$= math, quotes, front matter faded.
+Top bar: Contents sheet built from the buffer's headings (with TODO pills), ⋯ menu with Search, Fold all, Unfold all, Rendered export, Reload from disk, Quick capture, Copy path.
+The CodeMirror bundle is prefetched when the app goes idle and precached by the service worker (cache bumped to v4); it shrank from 540 KB to 337 KB by dropping lang-markdown.
+
+* Perf (headless Chromium, 412×892, DPR 2, scratch copy of aygun2025-era/paper.org: 198 KB, ~1300 lines, 37 inline math, figures copied)
+Time to first render after tapping a document: test file 200–240 ms (includes its 950 KB figure), paper 43–55 ms, markdown 27–51 ms, board.org 38 ms.
+Long scroll, top to bottom of the paper in 500 px steps per frame (~30 000 px/s, far faster than a finger): 270 frames, median 17 ms, p95 35 ms; a few frames of 0.7–0.9 s when large PNG figures decode.
+Typing in the middle of the paper: median 17 ms per keystroke (one frame), p95 21 ms.
+The first version oscillated the document height between 85k and 125k px while scrolling (CodeMirror samples short plain lines to estimate unrendered line heights, and sampled mono/heading lines); a no-op mark on short non-prose lines fixed it.
+
+* How to try it
+Test instance (mine, local only): =http://127.0.0.1:8094= with the key in =~/.acp-mobile-orgview-test/link=; the unit is stopped now. Recreate with =systemd-run --user --unit=acp-mobile-orgview-test --collect --setenv=ACP_MOBILE_STATE_DIR=$HOME/.acp-mobile-orgview-test --setenv=ACP_MOBILE_DEV_WEB=$HOME/src/acp-mobile-orgview/web --setenv=XDG_RUNTIME_DIR=/run/user/1000 --setenv=PATH=$HOME/.nix-profile/bin:/run/wrappers/bin ~/.acp-mobile-orgview-test/acp-mobile 8094= (PATH without tailscale keeps it on 127.0.0.1).
+On the phone: merge =orgview= into the beta instance's branch, rebuild its Go binary (=/api/file= and =writable= are Go changes), restart =acp-mobile-editor-test=, reopen the β app twice so the v4 service worker takes over.
+Bundle: =scripts/build-editor.sh= (reproducible from the lockfile; now copies every =editor/*.js=). Sources: =editor/orglive.js= (rendering), =editor/snippets.js=, =editor/entry.js= (API). All look lives in the "org view" section of =web/app.css= as =.cm-o-*= classes on theme tokens.
+Checks: =~/.hermes/cache/scratch/jsd/orgview.sh= (puppeteer: opens, scroll timing, fold, raw line, math preview, snippets incl. an IME composition, checkbox + save round trip on the scratch file, markdown, a real report read-only), results in =~/.hermes/cache/scratch/orgview-results.json=.
+
+* Screenshots
+=~/.hermes/cache/scratch/orgview.png= (Hermes top row and first of the bottom row: test file, figure + math, paper, paper math, folded, caret line raw, math preview, checkbox saved, markdown, board.org; Pomegranate: the rest). Single shots in =~/.hermes/cache/scratch/orgview-shots/=.
+
+* What does not work yet / known issues
+Not tested on the a54: real Gboard typing, swipe and selection on decorated lines. Headless IME (CDP composition) expands =phd=, but keys typed letter by letter inside one composition (Gboard keeps the word composing) only fire when the word is committed, also when the commit and a space arrive together.
+Tapping any rendered line places the caret there and opens the keyboard (that is the one-view design); the line then switches to raw text, which can shift the layout under the finger. A "lock" toggle or tap-to-read mode was not built.
+Tables wrap like prose (CodeMirror lines cannot scroll sideways); wide tables are hard to read.
+=id:= (org-roam) links only show a toast; there is no roam lookup yet. PDF figures (=[[file:x.pdf]]=) stay links; only png/jpg/gif/webp/svg render.
+Remote images (http) are not shown (CSP img-src is self).
+Property drawers are shown faded, not folded away.
+The font picker from the round-3 prototype (Aa sheet) was not ported; the prose font is =--ed-font= (defaults to =--font-prose=, Source Serif 4, his pick), headings use =--font-ui=.
+Fold state is not remembered between visits, and =#+startup: overview/fold= is ignored.
+Emphasis detection is regex-based and line-local (org allows emphasis across one newline); =_= underline may catch snake_case in prose occasionally.
+Large figure PNGs cost a long frame when they first decode while scrolling.
+=web/sw.js= cache version was bumped to v4; if the Home/History branch also bumps it, take the higher number when merging.
+Merge notes: =web/app.js= changes are in =applyState=/popstate (routing helpers =isLiveDoc=/=viewFor=), the editor section, the TOC buttons and boot (bundle prefetch); dashboard/history code is untouched. CSS is appended between "org view (orgview branch)" markers at the end of =web/app.css= (the old "editor text uses the reading font" rule at the end was replaced).
+
+* Commits
+See =git log editor..orgview=: api (/api/file, writable), editor live preview, one view, service worker v4, list hanging indent, this report.

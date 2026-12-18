@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
-# Rebuild web/vendor/codemirror.bundle.js from editor/ (entry.js plus the
-# pinned package-lock.json). Installs into a throwaway directory so no
-# node_modules ever lands under web/ (which is go:embed'ed).
+# Rebuild web/vendor/codemirror.bundle.js from editor/ (entry.js, its local
+# modules and the pinned package-lock.json). Installs into a throwaway
+# directory so no node_modules ever lands under web/ (which is go:embed'ed).
 #   scripts/build-editor.sh           # npm ci from the lockfile
 #   scripts/build-editor.sh --update  # npm install, refreshing the lockfile
 set -euo pipefail
 repo=$(cd "$(dirname "$0")/.." && pwd)
 work=$(mktemp -d "${TMPDIR:-/tmp}/acp-editor-build.XXXXXX")
 trap 'rm -rf "$work"' EXIT
-cp "$repo/editor/package.json" "$repo/editor/entry.js" "$work/"
+cp "$repo/editor/package.json" "$repo"/editor/*.js "$work/"
 [ -f "$repo/editor/package-lock.json" ] && cp "$repo/editor/package-lock.json" "$work/"
 cd "$work"
 if [ "${1:-}" = --update ] || [ ! -f package-lock.json ]; then

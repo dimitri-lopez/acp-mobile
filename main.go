@@ -252,6 +252,7 @@ func main() {
 	mux.HandleFunc("/api/history", handleHistory)
 	mux.HandleFunc("/api/history/preview", handleHistoryPreview)
 	mux.HandleFunc("/api/resume", handleResume)
+	mux.HandleFunc("/api/file", handleFile)
 	mux.HandleFunc("/files/list", handleFileList)
 	mux.HandleFunc("/files/read", handleFileRead)
 

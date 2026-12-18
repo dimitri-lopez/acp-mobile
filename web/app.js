@@ -68,6 +68,11 @@
   const state = { view: 'dash' };
   const VIEWS = ['dash', 'chat', 'reports', 'doc', 'edit'];
 
+  // The org view: {view:'doc'|'edit', path[, anchor]} both open the live
+  // view; {view:'doc', export:true} is the old Emacs-export reader.
+  const isLiveDoc = st => st.view === 'edit' || (st.view === 'doc' && !st.export);
+  const viewFor = st => st.view === 'chat' && !st.pid ? 'dash' : isLiveDoc(st) ? 'edit' : st.view;
+
   function showView(name) {
     for (const v of VIEWS) $(v).classList.toggle('active', v === name);
     state.view = name;
@@ -84,18 +89,20 @@
     if (st.view !== 'chat' && chat.pid) disconnectChat();
     if (st.view === 'chat' && st.pid) {
       if (chat.pid !== st.pid) openChat(st.pid);
+    } else if (isLiveDoc(st) && st.path) {
+      // 'doc' and 'edit' are one org view (CodeMirror live preview).
+      if (edit.path !== st.path) loadEdit(st.path, st.anchor);
+      else { document.title = $('edit-title').textContent; if (st.anchor) jumpEdit(st.anchor); refreshEditIfChanged(); }
     } else if (st.view === 'doc' && st.path) {
+      // Fallback: the Emacs HTML export ({view:'doc', export:true}).
       if (docState.path !== st.path) loadDoc(st.path, st.anchor);
       else if (st.anchor) jumpToAnchor(st.anchor);
-    } else if (st.view === 'edit' && st.path) {
-      if (edit.path !== st.path) loadEdit(st.path);
-      else { document.title = edit.path.split('/').pop(); refreshEditIfChanged(); }
     } else if (st.view === 'reports') {
       loadReports();
     } else if (st.view === 'dash') {
       refreshSessions();
     }
-    showView(st.view === 'chat' && !st.pid ? 'dash' : st.view);
+    showView(st.view === 'chat' && !st.pid ? 'dash' : viewFor(st));
     if (st.view === 'dash') document.title = 'Home';
   }
 
@@ -103,7 +110,7 @@
     const st = e.state || { view: 'dash' };
     if (openSheetId && !st.sheet) { hideSheet(); }
     if (st.sheet) return; // forward into a sheet entry: ignore
-    if (st.view !== state.view || (st.view === 'chat' && st.pid !== chat.pid) || (st.view === 'doc' && st.path !== docState.path) || (st.view === 'edit' && st.path !== edit.path)) applyState(st);
+    if (viewFor(st) !== state.view || (st.view === 'chat' && st.pid !== chat.pid) || (isLiveDoc(st) && (st.path !== edit.path || st.anchor)) || (st.view === 'doc' && st.export && st.path !== docState.path)) applyState(st);
   });
 
   // ---------------------------------------------------------------- sheets
@@ -1671,6 +1678,63 @@
   }
 
   function openEdit(path) { navigate({ view: 'edit', path }); }
+
+  // #+title: (org) or the first # heading (markdown), for the top bar.
+  function docTitle(text) {
+    const head = text.slice(0, 4000);
+    const m = head.match(/^[ \t]*#\+title:[ \t]*(.+)$/im) || head.match(/^# (.+)$/m);
+    return m ? m[1].trim().replace(/\[\[(?:[^\]]*)\]\[([^\]]*)\]\]/g, '$1') : '';
+  }
+
+  // Paths in links resolve against the directory of the file as opened
+  // (keeps ~/Dropbox rather than its symlink target in titles).
+  function normPath(p) {
+    const abs = p.startsWith('/');
+    const out = [];
+    for (const seg of p.split('/')) {
+      if (!seg || seg === '.') continue;
+      if (seg === '..' && out.length && out[out.length - 1] !== '..' && out[out.length - 1] !== '~') out.pop();
+      else out.push(seg);
+    }
+    return (abs ? '/' : '') + out.join('/');
+  }
+  function resolveRel(file, docPath) {
+    file = file.replace(/^file:/i, '');
+    if (file.startsWith('/') || file.startsWith('~')) return normPath(file);
+    const base = (docPath || edit.path || edit.real || '~/x').replace(/\/[^/]*$/, '');
+    return normPath(base + '/' + file);
+  }
+  const IMG_RE = /\.(png|jpe?g|gif|webp|svg)$/i;
+  function editImageUrl(target) {
+    const t = target.replace(/^file:/i, '').replace(/::.*$/, '').trim();
+    if (!IMG_RE.test(t) || /^[a-z]+:/i.test(t)) return null; // remote images are blocked by the CSP
+    return 'api/file?path=' + encodeURIComponent(resolveRel(t, edit.path));
+  }
+  function jumpEdit(anchor) {
+    if (!edit.cm) return;
+    if (!edit.cm.jump(anchor)) toast('Heading not found: ' + anchor);
+  }
+  // Taps on links in the org view: web links open outside, .org/.md links
+  // open here (with ::*Heading / #anchor), internal links jump.
+  function onEditLink(target) {
+    const t = (target || '').trim();
+    if (/^(https?|mailto):/i.test(t)) { window.open(t, '_blank', 'noopener'); return; }
+    if (/^id:/i.test(t)) { toast('org-roam id: links are not supported yet'); return; }
+    if (/^(elisp|shell|help|info|cite|doi):/i.test(t)) { toast('Not opened on the phone: ' + t.split(':')[0] + ':'); return; }
+    if (/^[*#]/.test(t) || (!/^file:/i.test(t) && !/[/.]/.test(t))) { jumpEdit(t); return; }
+    let file = t.replace(/^file:/i, ''), anchor = null, m;
+    if ((m = file.match(/^(.*?)::(.*)$/))) { file = m[1]; anchor = m[2]; }
+    else if ((m = file.match(/^(.*?)#(.*)$/))) { file = m[1]; anchor = decodeURIComponent(m[2]); }
+    if (!file) { if (anchor) jumpEdit(anchor); return; }
+    const abs = resolveRel(file, edit.path);
+    if (/\.(org|md|markdown)$/i.test(abs)) {
+      if (abs === normPath(edit.path) || abs === edit.real) { if (anchor) jumpEdit(anchor); return; }
+      openDoc(abs, anchor || undefined);
+      return;
+    }
+    if (IMG_RE.test(abs)) { window.open('api/file?path=' + encodeURIComponent(abs), '_blank', 'noopener'); return; }
+    toast('Cannot open ' + abs.split('/').pop() + ' here');
+  }
   const draftKey = p => 'acp-draft:' + p;
 
   function editMsg(text, isErr) {
@@ -1707,18 +1771,19 @@
     }, 250);
   }
 
-  async function loadEdit(path) {
+  async function loadEdit(path, anchor) {
     if (edit.dirty && edit.path !== path && !confirm('Discard unsaved edits to ' + (edit.path || '').split('/').pop() + '?')) {
       history.replaceState({ view: 'edit', path: edit.path }, '');
       return;
     }
-    edit.path = path; edit.real = null; edit.version = null; edit.saved = '';
+    edit.path = path; edit.real = null; edit.version = null; edit.saved = ''; edit.readOnly = false;
     setDirty(false);
     const name = path.split('/').pop();
     $('edit-title').textContent = name;
     $('edit-sub').textContent = shortPath(path.replace(/\/[^/]+$/, ''));
     document.title = name;
     editMsg('Opening…');
+    const t0 = performance.now();
     let r;
     try {
       [r] = await Promise.all([api('api/doc?path=' + encodeURIComponent(path), undefined, 'GET'), loadEditorLib()]);
@@ -1728,8 +1793,17 @@
     }
     if (edit.path !== path) return;
     edit.real = r.path; edit.version = r.version; edit.saved = r.text;
+    edit.readOnly = r.writable === false;
+    const title = docTitle(r.text);
+    if (title) { $('edit-title').textContent = title; document.title = title; }
+    $('edit-save').hidden = edit.readOnly;
     $('edit-host').textContent = '';
-    edit.cm = AcpEditor.create($('edit-host'), { doc: r.text, path: r.path, onChange: onEditChange, onSave: saveEdit });
+    edit.cm = AcpEditor.create($('edit-host'), {
+      doc: r.text, path: r.path, readOnly: edit.readOnly,
+      onChange: onEditChange, onSave: saveEdit, onLink: onEditLink, resolveImage: editImageUrl,
+    });
+    edit.openedMs = Math.round(performance.now() - t0);
+    if (anchor) requestAnimationFrame(() => jumpEdit(anchor));
     let draft = null;
     try { draft = JSON.parse(localStorage.getItem(draftKey(r.path)) || 'null'); } catch (_) { }
     if (draft && typeof draft.text === 'string' && draft.text !== r.text) {
@@ -1836,8 +1910,34 @@
     if (edit.dirty && !confirm('Leave with unsaved edits? They stay as a draft on this phone.')) return;
     history.back();
   });
-  $('edit-view').addEventListener('click', () => { if (edit.path) openDoc(edit.real || edit.path); });
-  $('doc-edit').addEventListener('click', () => { if (docState.path) openEdit(docState.real || docState.path); });
+  $('doc-edit').addEventListener('click', () => { if (docState.path) openDoc(docState.path); });
+  $('edit-toc').addEventListener('click', openEditToc);
+  $('edit-more').addEventListener('click', () => {
+    if (!edit.path) return;
+    menuRows(($('edit-title').textContent || 'Document'), [
+      edit.cm && { ico: '⌕', label: 'Search', act: () => edit.cm.search() },
+      edit.cm && { ico: '▸', label: 'Fold all headings', act: () => edit.cm.foldAll() },
+      edit.cm && { ico: '▾', label: 'Unfold all', act: () => edit.cm.unfoldAll() },
+      { ico: '❏', label: 'Rendered export', sub: 'Emacs HTML export (slow, read-only)', act: () => navigate({ view: 'doc', path: edit.real || edit.path, export: true }) },
+      { ico: '↻', label: 'Reload from disk', act: () => { if (edit.dirty && !confirm('Drop unsaved edits?')) return; setDirty(false); const p = edit.path; edit.path = null; loadEdit(p); } },
+      { ico: '✎', label: 'Quick capture', act: () => openCapture() },
+      { ico: '⧉', label: 'Copy path', sub: shortPath(edit.real || edit.path), act: () => navigator.clipboard.writeText(edit.real || edit.path).then(() => toast('Copied'), () => toast('Copy failed', true)) },
+    ]);
+  });
+  function openEditToc() {
+    if (!edit.cm) return;
+    const list = $('toc-list');
+    list.textContent = '';
+    for (const h of edit.cm.headings()) {
+      const b = el('button', 'row toc-row');
+      b.style.setProperty('--lvl', Math.max(0, h.level - 1));
+      b.innerHTML = (h.kw ? '<span class="toc-kw ' + esc(h.kw) + '">' + esc(h.kw) + '</span>' : '') + '<span class="lbl">' + esc(h.title.trim()) + '</span>';
+      b.addEventListener('click', () => { closeSheet(); setTimeout(() => edit.cm && edit.cm.jump(h.pos), 60); });
+      list.appendChild(b);
+    }
+    if (!list.childNodes.length) list.appendChild(el('div', 'empty', 'No headings'));
+    openSheet('sheet-toc');
+  }
   window.addEventListener('beforeunload', e => { if (edit.dirty) { e.preventDefault(); e.returnValue = ''; } });
 
   function openToc() {
@@ -1857,8 +1957,8 @@
     openSheet('sheet-toc');
   }
   $('doc-toc').addEventListener('click', openToc);
-  $('toc-fold').addEventListener('click', () => { $('doc-body').querySelectorAll('[class*="outline-"]').forEach(d => { if (/\boutline-[2-5]\b/.test(d.className)) d.classList.add('collapsed'); }); closeSheet(); });
-  $('toc-unfold').addEventListener('click', () => { $('doc-body').querySelectorAll('.collapsed').forEach(d => d.classList.remove('collapsed')); closeSheet(); });
+  $('toc-fold').addEventListener('click', () => { if (state.view === 'edit' && edit.cm) { edit.cm.foldAll(); closeSheet(); return; } $('doc-body').querySelectorAll('[class*="outline-"]').forEach(d => { if (/\boutline-[2-5]\b/.test(d.className)) d.classList.add('collapsed'); }); closeSheet(); });
+  $('toc-unfold').addEventListener('click', () => { if (state.view === 'edit' && edit.cm) { edit.cm.unfoldAll(); closeSheet(); return; } $('doc-body').querySelectorAll('.collapsed').forEach(d => d.classList.remove('collapsed')); closeSheet(); });
   $('doc-back').addEventListener('click', () => history.back());
 
   // ----------------------------------------------------------- appearance
@@ -2281,6 +2381,9 @@
     if (params.get('view') === 'reports') navigate({ view: 'reports' });
   });
   if (params.get('capture')) setTimeout(openCapture, 100);
+  // Warm the org view's CodeMirror bundle once the app is idle, so the
+  // first document opens without waiting for it.
+  setTimeout(() => (window.requestIdleCallback || setTimeout)(() => loadEditorLib().catch(() => {})), 2500);
 
   // Prefill from a native share (Android wrapper): #compose=<text>[&target=new|recent][&pid=N].
   // A fragment keeps the text out of server logs. target=new (default) opens the
