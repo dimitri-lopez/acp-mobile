@@ -48,6 +48,7 @@
   <symbol id="i-copy" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/></g></symbol>
   <symbol id="i-search" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></g></symbol>
   <symbol id="i-markup" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s-6-5.6-6-11a6 6 0 0 1 12 0c0 5.4-6 11-6 11z"/><path d="M10 10h4"/></g></symbol>
+  <symbol id="i-book" viewBox="0 0 24 24"><path d="M4 5.5C6.5 4 9.5 4 12 6c2.5-2 5.5-2 8-.5V19c-2.5-1.5-5.5-1.5-8 .5-2.5-2-5.5-2-8-.5z M12 6v13.5" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/></symbol>
   <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></symbol>
 </svg>
 
@@ -83,6 +84,7 @@
     </main>
     <footer class="dock">
       <button class="dock-btn" id="dock-reports"><svg><use href="#i-doc"/></svg>Reports</button>
+      <button class="dock-btn" id="dock-read"><svg><use href="#i-book"/></svg>Read</button>
       <button class="dock-btn" id="dock-capture"><svg><use href="#i-capture"/></svg>Capture</button>
       <button class="dock-btn primary" id="dock-new" aria-label="New agent"><svg><use href="#i-plus"/></svg><span class="lbl">New</span></button>
     </footer>
@@ -137,6 +139,16 @@
     <main id="reports-list" class="scroll"></main>
   </section>
 
+  <!-- Read: papers and :article: notes with reading progress (see "read" in app.js/app.css) -->
+  <section id="read" class="view" aria-label="Read">
+    <header class="bar">
+      <button class="icon-btn" id="read-back" aria-label="Back"><svg><use href="#i-back"/></svg></button>
+      <div class="bar-title"><h1>Read</h1><div class="bar-sub" id="read-sub">Papers</div></div>
+      <button class="icon-btn" id="read-capture" aria-label="Quick capture"><svg><use href="#i-capture"/></svg></button>
+    </header>
+    <main id="read-list" class="scroll"></main>
+  </section>
+
   <!-- Rendered export (fallback): org via Emacs HTML export -->
   <section id="doc" class="view" aria-label="Document">
     <header class="bar">
@@ -154,11 +166,14 @@
     <header class="bar">
       <button class="icon-btn" id="edit-back" aria-label="Back"><svg><use href="#i-back"/></svg></button>
       <div class="bar-title"><h1 id="edit-title">File</h1><div class="bar-sub" id="edit-sub"></div></div>
+      <button class="rd-flip" id="edit-flip" hidden>Card</button>
+      <button class="icon-btn" id="edit-pen" aria-label="Edit" hidden><svg><use href="#i-edit"/></svg></button>
       <button class="icon-btn" id="edit-toc" aria-label="Contents"><svg><use href="#i-toc"/></svg></button>
       <button class="icon-btn" id="edit-more" aria-label="More"><svg><use href="#i-more"/></svg></button>
       <button class="save-btn" id="edit-save" disabled>Save</button>
     </header>
     <main id="edit-host" class="editor-host"></main>
+    <div id="rd-resume" class="rd-resume" hidden><span id="rd-resume-t"></span><button type="button" id="rd-resume-over">Start over</button></div>
   </section>
 </div>
 

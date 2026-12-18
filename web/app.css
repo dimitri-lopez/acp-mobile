@@ -1019,3 +1019,65 @@ svg { width: 22px; height: 22px; flex: none; }
 .mks-result.err { background: var(--warn-soft); border-color: var(--warn-line); }
 #sheet-markup.done .mks-targets, #sheet-markup.done .field { opacity: .5; pointer-events: none; }
 /* === /markup === */
+
+/* === read === Read tab (paper cards, progress) and reading mode in the org view. */
+#read-list { flex: 1; padding: 0 12px calc(24px + var(--sab)); }
+.rd-h { margin: 14px 4px 6px; }
+.rd-card {
+  display: block; position: relative; margin: 0 0 8px; padding: 10px 12px 8px; cursor: pointer;
+  border: 1px solid var(--rim); border-radius: calc(var(--radius-card) * .6); background: var(--glass); color: var(--text);
+  -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); -webkit-user-select: none; user-select: none;
+  -webkit-touch-callout: none;
+}
+.rd-card:active { background: var(--surface-2); }
+.rd-card.st-done { opacity: .72; }
+.rd-top { display: flex; align-items: flex-start; gap: 8px; }
+.rd-t { flex: 1; min-width: 0; font: 600 calc(15px * var(--ts))/1.3 var(--font-ui); overflow-wrap: anywhere;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.rd-chip {
+  flex: none; margin-top: 1px; padding: 1px 7px; border-radius: var(--radius-chip); border: 1px solid var(--rim);
+  font: 600 calc(11px * var(--ts))/1.5 var(--font-ui); color: var(--muted); font-variant-numeric: tabular-nums;
+}
+.st-reading .rd-chip { color: var(--accent); border-color: var(--accent-line); background: var(--accent-soft); }
+.st-done .rd-chip { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 45%, transparent); background: var(--ok-soft); }
+.rd-m { margin-top: 2px; font: 400 calc(12px * var(--ts))/1.35 var(--font-ui); color: var(--faint);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rd-gist { margin: 6px 0 0; padding: 0 0 0 14px; color: var(--muted); font: 400 calc(13px * var(--ts))/1.4 var(--font-read); }
+.rd-gist li { margin: 0 0 2px; }
+.rd-gist li span { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.rd-gist li::marker { color: var(--faint); }
+.rd-prog { height: 3px; margin: 8px 0 0; border-radius: 2px; background: var(--rim); overflow: hidden; }
+.rd-prog i { display: block; height: 100%; background: var(--accent); border-radius: 2px; }
+.st-done .rd-prog i { background: var(--ok); }
+.rd-foot { display: flex; align-items: center; gap: 6px; margin-top: 6px; min-height: 26px; }
+.rd-cont { flex: 1; min-width: 0; font: 500 calc(12px * var(--ts)) var(--font-ui); color: var(--accent);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rd-btn {
+  flex: none; height: 26px; min-width: 32px; padding: 0 10px; border-radius: var(--radius-chip); border: 1px solid var(--rim);
+  background: var(--surface); color: var(--text); font: 600 calc(12px * var(--ts)) var(--font-ui); cursor: pointer;
+}
+.rd-btn:active { background: var(--surface-2); }
+.rd-more { height: 22px; min-width: 28px; margin: -1px -4px 0 0; padding: 0 6px; border-color: transparent; background: transparent; color: var(--muted); letter-spacing: 1px; }
+/* Dock: room for four buttons at phone width. */
+@media (max-width: 440px) { .dock { gap: 7px; padding-left: 12px; padding-right: 12px; } .dock-btn:not(.primary) { padding: 0 12px 0 10px; gap: 6px; } }
+/* Org view: paper ⇄ card flip, resume toast, reading mode. */
+.rd-flip {
+  flex: none; height: 30px; padding: 0 10px; border-radius: var(--radius-chip); border: 1px solid var(--rim);
+  background: var(--surface); color: var(--accent); font: 600 calc(12.5px * var(--ts)) var(--font-ui); cursor: pointer;
+}
+.rd-flip:active { background: var(--surface-2); }
+.rd-resume {
+  position: absolute; left: 50%; bottom: calc(18px + var(--sab)); transform: translateX(-50%); z-index: 7;
+  display: flex; align-items: center; gap: 10px; max-width: calc(100% - 24px); padding: 6px 6px 6px 12px;
+  border: 1px solid var(--rim); border-radius: calc(var(--radius-card) * .6); background: var(--surface); box-shadow: var(--shadow);
+  font: 500 calc(13px * var(--ts)) var(--font-ui); color: var(--text);
+}
+.rd-resume[hidden] { display: none; }
+.rd-resume span { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rd-resume button { flex: none; height: 28px; padding: 0 10px; border-radius: var(--radius-chip); border: 1px solid var(--rim);
+  background: var(--surface-2); color: var(--accent); font: 600 calc(12px * var(--ts)) var(--font-ui); cursor: pointer; }
+#edit.reading .bar { gap: 4px; }
+#edit.reading .bar .icon-btn { width: 38px; height: 38px; }
+#edit.reading .cm-activeLine { background: transparent; }
+#edit.reading .cm-content { cursor: default; }
+/* === /read === */
