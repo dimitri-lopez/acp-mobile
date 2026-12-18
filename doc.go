@@ -84,7 +84,9 @@ func readDocState(real string) (docState, error) {
 // text with the UTF-8 contents of src and saves. The user's text never
 // appears in the form; only the three paths/hash (via elispString) do.
 // Prompts are turned into errors for the duration of the call: a question
-// in the daemon's minibuffer would hang it for the user.
+// in the daemon's minibuffer would hang it for the user. The buffer is
+// found with find-buffer-visiting (truename match) so a buffer visiting the
+// file through a symlink still counts for the unsaved-edits check.
 func docSaveElisp(file, src, want string) string {
 	return fmt.Sprintf(`(progn (require (quote cl-lib)) (let* ((file %s) (src %s) (want %s)
        (enable-local-variables :safe)
@@ -99,7 +101,7 @@ func docSaveElisp(file, src, want string) string {
             ((symbol-function 'ask-user-about-lock) (lambda (&rest _) (error "acp-mobile: file locked")))
             ((symbol-function 'ask-user-about-supersession-threat)
              (lambda (&rest _) (error "acp-mobile: changed on disk"))))
-    (let ((buf (get-file-buffer file)))
+    (let ((buf (find-buffer-visiting file)))
       (cond
        ((and buf (buffer-modified-p buf)) "modified")
        ((not (equal (funcall disk-sha) want)) "conflict")

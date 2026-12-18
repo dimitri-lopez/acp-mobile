@@ -105,7 +105,7 @@ func TestDocEditor(t *testing.T) {
 		t.Errorf("file = %q", got)
 	}
 	if strings.Contains(expr, "shell-command") || !strings.Contains(expr, "replace-buffer-contents") ||
-		!strings.Contains(expr, "save-buffer") || !strings.Contains(expr, "buffer-modified-p") {
+		!strings.Contains(expr, "save-buffer") || !strings.Contains(expr, "buffer-modified-p") || !strings.Contains(expr, "find-buffer-visiting") {
 		t.Errorf("unexpected elisp: %s", expr)
 	}
 	if ents, _ := os.ReadDir(filepath.Join(state, "tmp")); len(ents) != 0 {
