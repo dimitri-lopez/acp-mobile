@@ -871,3 +871,68 @@ svg { width: 22px; height: 22px; flex: none; }
 .toc-row .toc-kw { flex: none; font: 700 calc(9.5px * var(--ts))/1.7 var(--font-mono); padding: 0 .5em; border-radius: 5px; color: var(--bg); background: var(--danger); margin-right: 8px; }
 .toc-row .toc-kw.NEXT { background: var(--spark); } .toc-row .toc-kw.DONE { background: none; color: var(--faint); box-shadow: inset 0 0 0 1px var(--faint); }
 /* =================== end org view (orgview branch) =================== */
+
+/* ================================================================ Usage
+   Claude pool quotas (Home card + sheet), the chat header usage chip and
+   history-row costs. Theme tokens only; one block for easy merges.
+   Levels: lv0 <40% ok, lv1 40–60%, lv2 60–80% warn, lv3 ≥80% danger.
+   ================================================================ */
+.lv0 { --lvc: var(--ok); }
+.lv1 { --lvc: color-mix(in srgb, var(--warn) 60%, var(--ok)); }
+.lv2 { --lvc: var(--warn); }
+.lv3 { --lvc: var(--danger); }
+.ubar { position: relative; height: 4px; border-radius: 2px; overflow: hidden; background: color-mix(in srgb, var(--text) 10%, transparent); }
+.ubar i, .ubar b { position: absolute; left: 0; top: 0; bottom: 0; border-radius: inherit; }
+.ubar i { background: var(--lvc, var(--faint)); }
+.ubar b { background: color-mix(in srgb, var(--lvc, var(--faint)) 30%, transparent); }
+.ubar u { position: absolute; top: 0; bottom: 0; width: 1px; background: color-mix(in srgb, var(--text) 35%, transparent); }
+.ubar.big { height: 8px; border-radius: 4px; margin: 6px 0 6px; }
+
+.uc { margin: 14px 0 4px; padding: 10px 14px 12px; }
+.uc[hidden] { display: none; }
+.uc-head { display: flex; align-items: baseline; gap: 8px; margin-bottom: 6px; }
+.uc-t { font: 600 calc(12px * var(--ts)) var(--font-ui); letter-spacing: .12em; text-transform: uppercase; color: var(--muted); }
+.uc-sub { flex: 1; min-width: 0; font: 400 calc(12px * var(--ts)) var(--font-ui); color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.uc-head .chev { color: var(--faint); font-size: calc(18px * var(--ts)); line-height: 1; }
+.uc-stale { color: var(--warn); }
+.uc-row { display: grid; grid-template-columns: 62px 1fr 1fr; gap: 0 14px; align-items: center; padding: 5px 0; }
+.uc-row + .uc-row { border-top: 1px solid color-mix(in srgb, var(--rim) 60%, transparent); }
+.uc-pool { font: 600 calc(14px * var(--ts)) var(--font-ui); color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.uc-cell { min-width: 0; }
+.uc-top { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 3px; }
+.uc-w { font: 500 calc(11px * var(--ts)) var(--font-mono); color: var(--faint); }
+.uc-p { font: 600 calc(14px * var(--ts)) var(--font-ui); color: var(--lvc, var(--muted)); font-variant-numeric: tabular-nums; }
+.uc-r { margin-top: 3px; font: 400 calc(11.5px * var(--ts)) var(--font-ui); color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+.uc-cell.none .uc-p { color: var(--faint); }
+.uc-hot { color: var(--danger); font-weight: 600; }
+
+.uchip {
+  flex: none; border: 1px solid color-mix(in srgb, var(--lvc, var(--muted)) 45%, transparent); background: transparent;
+  color: var(--lvc, var(--muted)); border-radius: var(--radius-chip); padding: 0 6px; height: 18px; cursor: pointer;
+  font: 600 calc(11px * var(--ts))/16px var(--font-ui); font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.uchip[hidden] { display: none; }
+.uchip:active { background: var(--press); }
+
+.us-sub { flex: none; font: 400 calc(12.5px * var(--ts))/1.4 var(--font-ui); color: var(--faint); margin: -6px 0 8px; }
+.us-body { flex: 1; min-height: 0; overflow-y: auto; margin: 0 -18px; padding: 0 18px 8px; }
+.us-pool { padding: 6px 0 4px; }
+.us-pool + .us-pool { border-top: 1px solid var(--rim); margin-top: 6px; }
+.us-ph { display: flex; flex-direction: column; margin: 4px 0 2px; }
+.us-pn { font: 600 calc(16px * var(--ts)) var(--font-ui); }
+.us-pa { font: 400 calc(12px * var(--ts))/1.4 var(--font-ui); color: var(--faint); }
+.us-lim { padding: 8px 0 6px; }
+.us-lh { display: flex; justify-content: space-between; align-items: baseline; font: 500 calc(14px * var(--ts)) var(--font-ui); color: var(--muted); }
+.us-big { font: 600 calc(20px * var(--ts)) var(--font-ui); color: var(--lvc, var(--muted)); font-variant-numeric: tabular-nums; }
+.us-note { font: 400 calc(12.5px * var(--ts))/1.45 var(--font-ui); color: var(--muted); }
+.us-note b { color: var(--text); font-weight: 600; }
+.us-note:empty { display: none; }
+.us-err { margin: 4px 0; padding: 6px 10px; border-radius: var(--radius-chip); border: 1px solid var(--danger-line); background: var(--danger-soft); color: var(--text); font: 400 calc(12px * var(--ts))/1.4 var(--font-mono); overflow-wrap: anywhere; }
+.us-sh { margin: 14px 0 4px; font: 600 calc(11.5px * var(--ts)) var(--font-ui); letter-spacing: .12em; text-transform: uppercase; color: var(--muted); }
+.us-spend { border-top: 1px solid var(--rim); margin-top: 8px; }
+.us-kv { display: flex; justify-content: space-between; gap: 12px; padding: 4px 0; font: 400 calc(14px * var(--ts)) var(--font-ui); color: var(--muted); font-variant-numeric: tabular-nums; }
+.us-kv > span:last-child { color: var(--text); text-align: right; }
+.us-kv small { color: var(--faint); font-size: calc(12px * var(--ts)); }
+#sheet-susage .us-body { max-height: 60vh; }
+.hh-cost { margin-right: 6px; font: 500 calc(11.5px * var(--ts)) var(--font-mono); color: var(--faint); }
+/* ============================================================== /Usage */

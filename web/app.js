@@ -634,6 +634,7 @@
         break;
       case 'usage_update':
         chat.usage = { used: u.used, size: u.size };
+        usageChipLive(live);
         break;
     }
   }
@@ -778,6 +779,7 @@
     $('chat-title').textContent = title;
     if (state.view === 'chat') document.title = title;
     updateChatSub();
+    usageChipSync();
     const waiting = sessions.filter(s => s.pid !== chat.pid && needsYou(s));
     $('chat-waiting').hidden = !waiting.length;
     $('chat-waiting-n').textContent = waiting.length;
@@ -2341,6 +2343,237 @@
 
   hhLoad(true);
   // ======================================================= /Home history
+
+  // ================================================================ Usage
+  // Claude pool quotas (api/usage: personal + NEU, 5-hour and 7-day, burn
+  // rate, projection) as a Home card and a detail sheet; per-session usage
+  // (api/usage/session) as a chip in the chat header. Context comes live
+  // from usage_update notifications, else a rough estimate from state.db.
+
+  const us = { data: null, loading: false, at: 0, sess: null, sessId: '', sessAt: 0, costs: new Map(), costAt: 0 };
+  const US_WIN = ['5h', '7d'];
+
+  function usLeft(ms) {
+    const m = Math.max(0, Math.round(ms / 60000));
+    if (m < 60) return m + 'm';
+    const h = Math.floor(m / 60);
+    if (h < 48) return h + 'h ' + String(m % 60).padStart(2, '0') + 'm';
+    return Math.floor(h / 24) + 'd ' + (h % 24) + 'h';
+  }
+  function usLeftShort(ms) {
+    const m = Math.max(0, Math.round(ms / 60000));
+    if (m < 60) return m + 'm';
+    const h = Math.floor(m / 60);
+    return h < 48 ? h + 'h' : Math.floor(h / 24) + 'd';
+  }
+  function usAt(ms) {
+    const d = new Date(ms), soon = ms - Date.now() < 20 * 3600e3;
+    const t = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+    return soon ? t : d.toLocaleDateString([], { weekday: 'short' }) + ' ' + t;
+  }
+  function usLevel(p) { return p >= 80 ? 3 : p >= 60 ? 2 : p >= 40 ? 1 : 0; }
+  function usPct(p) { return (p < 10 && p % 1 ? p.toFixed(1) : Math.round(p)) + '%'; }
+  function usMoney(c) { return c >= 100 ? '$' + Math.round(c) : c >= 10 ? '$' + c.toFixed(1) : '$' + (c || 0).toFixed(2); }
+  function usTok(n) {
+    n = n || 0;
+    return n >= 1e9 ? (n / 1e9).toFixed(1) + 'B' : n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e3 ? (n / 1e3).toFixed(n >= 1e5 ? 0 : 1) + 'k' : String(n);
+  }
+  function usLimit(pool, win) { return pool && (pool.limits || []).find(l => l.window === win); }
+
+  async function usageLoad(refresh) {
+    if (us.loading) return;
+    us.loading = true;
+    if (refresh) $('us-refresh').textContent = 'Refreshing…';
+    try {
+      us.data = await api('api/usage' + (refresh ? '?refresh=1' : ''), undefined, 'GET');
+      us.at = Date.now();
+    } catch (e) {
+      if (!us.data) us.data = { error: e.message, pools: [] };
+    } finally {
+      us.loading = false;
+      $('us-refresh').textContent = 'Refresh';
+      usageCard();
+      if (openSheetId === 'sheet-usage') usageSheet();
+    }
+  }
+
+  // One cell of the Home card: "5h 11%" over a thin bar, reset countdown.
+  function usCell(l, win) {
+    if (!l) return '<div class="uc-cell none"><div class="uc-top"><span class="uc-w">' + win + '</span><span class="uc-p">–</span></div><div class="ubar"><i></i></div><div class="uc-r">no data</div></div>';
+    const lv = usLevel(l.pct);
+    const reset = l.resetsAt ? '↻ ' + usLeftShort(l.resetsAt - Date.now()) : l.pct ? '' : 'idle';
+    const proj = l.projectedAtReset != null && l.projectedAtReset > l.pct ? Math.min(100, l.projectedAtReset) : 0;
+    return '<div class="uc-cell lv' + lv + '"><div class="uc-top"><span class="uc-w">' + win + '</span><span class="uc-p">' + usPct(l.pct) + '</span></div>' +
+      '<div class="ubar">' + (proj ? '<b style="width:' + proj + '%"></b>' : '') + '<i style="width:' + Math.min(100, l.pct) + '%"></i></div>' +
+      '<div class="uc-r">' + (l.hitsFullAt ? '<span class="uc-hot">100% in ' + usLeftShort(l.hitsFullAt - Date.now()) + '</span>' : esc(reset)) + '</div></div>';
+  }
+
+  function usageCard() {
+    const c = $('uc'), d = us.data;
+    if (!d) { c.hidden = true; return; }
+    c.hidden = false;
+    const pools = d.pools || [];
+    let h = '<div class="uc-head"><span class="uc-t">Claude usage</span><span class="uc-sub">' +
+      (d.error ? 'unavailable' : d.lastFetched ? (d.stale ? '<span class="uc-stale">stale · </span>' : '') + timeAgo(d.lastFetched) + (timeAgo(d.lastFetched) === 'now' ? '' : ' ago') : 'loading…') +
+      '</span><span class="chev">›</span></div>';
+    for (const p of pools) {
+      h += '<div class="uc-row"><span class="uc-pool">' + esc(p.label) + (p.error ? ' <span class="uc-stale">!</span>' : '') + '</span>' +
+        US_WIN.map(w => usCell(usLimit(p, w), w)).join('') + '</div>';
+    }
+    c.innerHTML = h;
+  }
+  $('uc').addEventListener('click', () => { usageSheet(); openSheet('sheet-usage'); if (!us.data || Date.now() - us.at > 60000) usageLoad(false); });
+
+  function usBurn(l) {
+    if (!l.resetsAt) return l.pct ? '' : 'Window not started: it begins with the next request.';
+    const left = l.resetsAt - Date.now();
+    const parts = [];
+    if (l.ratePerHour != null) parts.push('<b>' + l.ratePerHour.toFixed(1) + '%/h</b> ' + (l.rateSource === '1h' ? 'over the last hour' : 'average this window'));
+    if (l.hitsFullAt) parts.push('<span class="uc-hot">at this rate: hits 100% in ' + usLeft(l.hitsFullAt - Date.now()) + '</span>');
+    else if (l.projectedAtReset != null) parts.push('at this rate: ~' + Math.round(Math.min(100, l.projectedAtReset)) + '% when it resets in ' + usLeft(left));
+    return parts.join(' · ');
+  }
+
+  function usageSheet() {
+    const d = us.data || { pools: [] };
+    $('us-sub').textContent = d.error ? 'Error: ' + d.error
+      : (d.lastFetched ? 'Updated ' + usAt(d.lastFetched) + (d.stale ? ' (stale)' : '') : 'Loading…') +
+        ' · refreshes every 5 min · alerts at ' + (d.alerts || [40, 60]).join('% and ') + '%';
+    let h = '';
+    for (const p of d.pools || []) {
+      h += '<div class="us-pool"><div class="us-ph"><span class="us-pn">' + esc(p.label) + '</span><span class="us-pa">' + esc((p.agents || []).join(' · ')) + '</span></div>';
+      if (p.error) h += '<div class="us-err">' + esc(p.error) + '</div>';
+      for (const w of US_WIN) {
+        const l = usLimit(p, w);
+        if (!l) { h += '<div class="us-lim none"><div class="us-lh"><span>' + (w === '5h' ? '5-hour' : '7-day') + '</span><span class="us-big">–</span></div><div class="us-note">Not reported (no usage in this window yet).</div></div>'; continue; }
+        const lv = usLevel(l.pct);
+        const proj = l.projectedAtReset != null && l.projectedAtReset > l.pct ? Math.min(100, l.projectedAtReset) : 0;
+        h += '<div class="us-lim lv' + lv + '"><div class="us-lh"><span>' + esc(l.label) + '</span><span class="us-big">' + usPct(l.pct) + '</span></div>' +
+          '<div class="ubar big">' + (proj ? '<b style="width:' + proj + '%"></b>' : '') + '<i style="width:' + Math.min(100, l.pct) + '%"></i>' +
+          (d.alerts || []).map(a => '<u style="left:' + a + '%"></u>').join('') + '</div>' +
+          '<div class="us-note">' + (l.resetsAt ? 'Resets ' + esc(usAt(l.resetsAt)) + ' · in ' + usLeft(l.resetsAt - Date.now()) : '') + '</div>' +
+          '<div class="us-note">' + usBurn(l) + '</div></div>';
+      }
+      h += '</div>';
+    }
+    if (d.spend && d.spend.length) {
+      const name = { personal: 'Personal', neu: 'NEU', other: 'Other providers' };
+      h += '<div class="us-spend"><div class="us-sh">Hermes today, API-equivalent</div>' +
+        d.spend.map(s => '<div class="us-kv"><span>' + esc(name[s.pool] || s.pool) + '</span><span>' + usMoney(s.costUsd) + ' <small>' + s.calls + ' calls</small></span></div>').join('') +
+        '<div class="us-note">Subscription pools: costs are estimates, not bills.</div></div>';
+    }
+    $('us-body').innerHTML = h || '<div class="us-note">Loading…</div>';
+  }
+  $('us-refresh').addEventListener('click', () => {
+    if (us.data && us.data.lastFetched && Date.now() - us.data.lastFetched < 60000) { toast('Fetched under a minute ago'); return; }
+    usageLoad(true);
+  });
+
+  // ----- chat header chip
+
+  function usCtxSize() { return +localStorage.getItem('acp-usage-ctx-size') || 0; }
+  function usageChipRender() {
+    const b = $('chat-usage');
+    const parts = [];
+    let lv = 0;
+    if (chat.usage && chat.usage.size) {
+      const p = 100 * chat.usage.used / chat.usage.size;
+      parts.push(Math.round(p) + '% ctx'); lv = usLevel(p);
+    } else if (us.sess && us.sess.id === chat.sessionId && us.sess.contextEstimate) {
+      const size = usCtxSize();
+      if (size) { const p = 100 * us.sess.contextEstimate / size; parts.push('~' + Math.round(p) + '% ctx'); lv = usLevel(p); }
+      else parts.push('~' + usTok(us.sess.contextEstimate) + ' ctx');
+    }
+    if (us.sess && us.sess.id === chat.sessionId && us.sess.total) parts.push(usMoney(us.sess.total.costUsd + ((us.sess.subagents || {}).costUsd || 0)));
+    b.hidden = !parts.length;
+    b.className = 'uchip lv' + lv;
+    b.textContent = parts.join(' · ');
+  }
+  async function usageSessLoad(force) {
+    const id = chat.sessionId;
+    if (!id || !/^(\d{8}_\d{6}_[0-9a-f]+|local-[0-9a-f]+)$/.test(id)) { usageChipRender(); return; }
+    if (!force && us.sessId === id && Date.now() - us.sessAt < 30000) return;
+    us.sessId = id; us.sessAt = Date.now();
+    try { us.sess = await api('api/usage/session?id=' + encodeURIComponent(id), undefined, 'GET'); }
+    catch (_) { us.sess = null; }
+    if (chat.sessionId === id) { usageChipRender(); if (openSheetId === 'sheet-susage') sessionUsageSheet(); }
+  }
+  function usageChipSync() {
+    if (!chat.pid) return;
+    if (chat.sessionId !== us.sessId) { us.sess = null; }
+    usageChipRender();
+    usageSessLoad(false);
+  }
+  function usageChipLive(live) {
+    if (chat.usage && chat.usage.size) localStorage.setItem('acp-usage-ctx-size', chat.usage.size);
+    if (!live) return;
+    usageChipRender();
+    // A usage_update follows each turn: the tokens in state.db moved too.
+    setTimeout(() => usageSessLoad(true), 1500);
+    if (openSheetId === 'sheet-susage') sessionUsageSheet();
+  }
+
+  function sessionUsageSheet() {
+    const s = us.sess && us.sess.id === chat.sessionId ? us.sess : null;
+    $('su-title').textContent = chat.title || 'Session usage';
+    $('su-pool').textContent = s ? (s.pool === 'neu' ? 'NEU pool' : s.pool === 'personal' ? 'Personal pool' : 'Other') : '';
+    let h = '<div class="us-sh">Context</div>';
+    if (chat.usage && chat.usage.size) {
+      const p = 100 * chat.usage.used / chat.usage.size;
+      h += '<div class="us-lim lv' + usLevel(p) + '"><div class="us-lh"><span>' + usTok(chat.usage.used) + ' of ' + usTok(chat.usage.size) + ' tokens</span><span class="us-big">' + Math.round(p) + '%</span></div>' +
+        '<div class="ubar big"><i style="width:' + Math.min(100, p) + '%"></i></div><div class="us-note">Live, from the agent\'s last usage update.</div></div>';
+    } else if (s && s.contextEstimate) {
+      const size = usCtxSize();
+      h += '<div class="us-lim"><div class="us-lh"><span>~' + usTok(s.contextEstimate) + (size ? ' of ' + usTok(size) : '') + ' tokens</span><span class="us-big">' + (size ? '~' + Math.round(100 * s.contextEstimate / size) + '%' : '') + '</span></div>' +
+        '<div class="us-note">Estimated from the stored transcript; the live figure arrives after the next turn.</div></div>';
+    } else h += '<div class="us-note">No context figure yet; it arrives after the next turn.</div>';
+    if (s && s.total) {
+      const t = s.total, sub = s.subagents || {};
+      const kv = (k, v) => '<div class="us-kv"><span>' + k + '</span><span>' + v + '</span></div>';
+      h += '<div class="us-sh">This session' + (s.model ? ' · ' + esc(s.model) : '') + '</div>' +
+        kv('Cost (API-equivalent)', '<b>' + usMoney(t.costUsd) + '</b>' + (s.costStatus ? ' <small>' + esc(s.costStatus) + '</small>' : '')) +
+        kv('Calls', t.calls) + kv('Input', usTok(t.input)) + kv('Output', usTok(t.output)) +
+        kv('Cache read / write', usTok(t.cacheRead) + ' / ' + usTok(t.cacheWrite)) + (t.reasoning ? kv('Reasoning', usTok(t.reasoning)) : '');
+      const extra = (s.rows || []).filter(r => r.task);
+      if (extra.length) h += extra.map(r => kv('of which ' + esc(r.task.replace(/_/g, ' ')), usMoney(r.costUsd) + ' <small>' + r.calls + ' calls</small>')).join('');
+      if (sub.count) h += '<div class="us-sh">Subagents · NEU pool</div>' + kv(sub.count + ' subagent' + (sub.count === 1 ? '' : 's'), '<b>' + usMoney(sub.costUsd) + '</b> <small>' + sub.calls + ' calls</small>') +
+        kv('Input / output', usTok(sub.input) + ' / ' + usTok(sub.output)) +
+        kv('Total with subagents', '<b>' + usMoney(t.costUsd + sub.costUsd) + '</b>');
+    } else if (!s) h += '<div class="us-note">' + (chat.sessionId ? 'No token records for this session (only Hermes sessions are tracked).' : 'Connecting…') + '</div>';
+    $('su-body').innerHTML = h;
+  }
+  $('chat-usage').addEventListener('click', e => { e.stopPropagation(); sessionUsageSheet(); openSheet('sheet-susage'); usageSessLoad(true); });
+  $('su-pools').addEventListener('click', () => { usageSheet(); openSheet('sheet-usage'); if (!us.data) usageLoad(false); });
+
+  // ----- history rows: cost next to the age (one aggregate query per render)
+  async function usageDecorateHistory() {
+    const rows = [...$('hh-list').querySelectorAll('.hrow[data-id]')].filter(r => !r.querySelector('.hh-cost'));
+    if (!rows.length) return;
+    const fresh = Date.now() - us.costAt < 60000;
+    const need = rows.map(r => r.dataset.id).filter(id => /^(\d{8}_\d{6}_|local-)/.test(id) && !(fresh && us.costs.has(id)));
+    if (need.length) {
+      try {
+        const r = await api('api/usage/session?ids=' + need.slice(0, 200).join(','), undefined, 'GET');
+        for (const id of need) us.costs.set(id, (r.costs || {})[id] || 0);
+        us.costAt = Date.now();
+      } catch (_) { return; }
+    }
+    for (const r of rows) {
+      const c = us.costs.get(r.dataset.id);
+      if (c >= 0.01 && !r.querySelector('.hh-cost')) {
+        const tm = r.querySelector('.tm');
+        if (tm) tm.insertAdjacentHTML('afterbegin', '<span class="hh-cost">' + usMoney(c) + '</span>');
+      }
+    }
+  }
+  let usDecoT = null;
+  new MutationObserver(() => { clearTimeout(usDecoT); usDecoT = setTimeout(usageDecorateHistory, 250); }).observe($('hh-list'), { childList: true });
+
+  // Home card: on boot, then every minute while Home is visible (the server
+  // caches; it refetches from omp every 5 minutes on its own).
+  usageLoad(false);
+  setInterval(() => { if (state.view === 'dash' && document.visibilityState === 'visible') usageLoad(false); else if (us.data) usageCard(); }, 60000);
+  // ============================================================== /Usage
 
   // ------------------------------------------------------------ lifecycle
 

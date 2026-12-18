@@ -66,6 +66,8 @@
     <div class="pull-indicator" id="dash-pull"><span>Release for sessions waiting on you</span></div>
     <main id="dash-list" class="scroll">
       <div id="dash-live"></div>
+      <!-- Usage: Claude pool quotas (see the "Usage" section of app.js/app.css) -->
+      <section id="uc" class="uc card" role="button" aria-label="Claude usage" hidden></section>
       <!-- Home history (past sessions, search, resume): see the "Home history" section of app.js/app.css -->
       <section id="hh" class="hh" aria-label="History">
         <div class="section-h">History <span class="count" id="hh-count"></span></div>
@@ -92,7 +94,7 @@
       <span class="blob" id="chat-blob" aria-hidden="true">• •</span>
       <div class="bar-title" id="chat-title-wrap">
         <h1 id="chat-title">Session</h1>
-        <div class="bar-sub"><span class="conn-dot" id="conn-dot"></span><span id="chat-sub"></span></div>
+        <div class="bar-sub"><span class="conn-dot" id="conn-dot"></span><button type="button" class="uchip" id="chat-usage" aria-label="Session usage" hidden></button><span id="chat-sub"></span></div>
       </div>
       <button class="icon-btn badge-btn" id="chat-waiting" aria-label="Waiting on you" hidden><svg><use href="#i-bell"/></svg><span class="badge" id="chat-waiting-n">0</span></button>
       <button class="icon-btn" id="chat-capture" aria-label="Quick capture"><svg><use href="#i-capture"/></svg></button>
@@ -274,6 +276,21 @@
     <button type="button" data-v="strong">Strong</button>
   </div>
   <div class="sheet-actions"><button class="btn" data-close>Done</button></div>
+</section>
+
+<!-- Usage: pool details and per-session usage -->
+<section class="sheet tall" id="sheet-usage" aria-label="Claude usage" role="dialog">
+  <div class="grip"></div>
+  <div class="sheet-head"><h2>Claude usage</h2><button class="chip" id="us-refresh">Refresh</button></div>
+  <div class="us-sub" id="us-sub"></div>
+  <div id="us-body" class="us-body scroll"></div>
+</section>
+
+<section class="sheet" id="sheet-susage" aria-label="Session usage" role="dialog">
+  <div class="grip"></div>
+  <div class="sheet-head"><h2 id="su-title">Session usage</h2><span class="hh-src" id="su-pool"></span></div>
+  <div id="su-body" class="us-body scroll"></div>
+  <div class="sheet-actions"><button class="btn ghost" id="su-pools">All pools</button><button class="btn" data-close>Done</button></div>
 </section>
 
 <div id="toast" role="status"></div>
