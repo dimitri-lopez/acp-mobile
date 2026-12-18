@@ -530,7 +530,9 @@ var sendMarkupPrompt = func(pid int, blocks []map[string]interface{}) (string, e
 	if _, err := conn.Write(append(msg, '\n')); err != nil {
 		return name, err
 	}
-	deadline := time.Now().Add(6 * time.Second)
+	// Wait briefly for an immediate refusal only: a busy agent (e.g. one
+	// mid-turn) sends no update for a long time, and the phone was stuck.
+	deadline := time.Now().Add(800 * time.Millisecond)
 	for time.Now().Before(deadline) {
 		conn.SetReadDeadline(deadline)
 		line, err := rd.ReadBytes('\n')
