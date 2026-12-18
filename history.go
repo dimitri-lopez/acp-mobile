@@ -202,6 +202,10 @@ func sourceLabel(source, created string) string {
 
 var speakerPrefix = regexp.MustCompile(`^\[[^\]\n]{1,40}\]\s+`)
 
+// mdMarks drops the markdown emphasis and code marks that read as noise in
+// a one-line snippet.
+var mdMarks = strings.NewReplacer("**", "", "__", "", "`", "")
+
 // privateUse matches Nerd Font icons (Unicode private use areas) that omp
 // puts in titles; the web fonts have no glyphs for them.
 var privateUse = regexp.MustCompile(`[\x{E000}-\x{F8FF}\x{F0000}-\x{FFFFD}\x{100000}-\x{10FFFD}]`)
@@ -215,6 +219,7 @@ func cleanTitle(s string) string {
 func snippetText(s string, n int) string {
 	s = strings.Join(strings.Fields(s), " ")
 	s = speakerPrefix.ReplaceAllString(s, "")
+	s = mdMarks.Replace(s)
 	return truncateRunes(s, n)
 }
 

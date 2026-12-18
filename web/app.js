@@ -609,6 +609,9 @@
         break;
       case 'available_commands_update':
         chat.commands = u.availableCommands || [];
+        // Sent after session/new, load and resume: a resumed session's
+        // replayed history ends here without a turn_complete.
+        if (!live) chat.busy = false;
         if (live) renderPad();
         break;
       case 'current_mode_update':
