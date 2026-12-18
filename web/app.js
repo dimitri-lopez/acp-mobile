@@ -66,7 +66,7 @@
   // Views and sheets are history entries so Android's back gesture works.
 
   const state = { view: 'dash' };
-  const VIEWS = ['dash', 'chat', 'reports', 'doc', 'edit'];
+  const VIEWS = ['dash', 'chat', 'reports', 'read', 'doc', 'edit'];
 
   // The org view: {view:'doc'|'edit', path[, anchor]} both open the live
   // view; {view:'doc', export:true} is the old Emacs-export reader.
@@ -86,19 +86,22 @@
 
   function applyState(st) {
     st = st || { view: 'dash' };
+    if (state.view === 'edit') rdFlush();
     if (st.view !== 'chat' && chat.pid) disconnectChat();
     if (st.view === 'chat' && st.pid) {
       if (chat.pid !== st.pid) openChat(st.pid);
     } else if (isLiveDoc(st) && st.path) {
       // 'doc' and 'edit' are one org view (CodeMirror live preview).
-      if (edit.path !== st.path) loadEdit(st.path, st.anchor);
-      else { document.title = $('edit-title').textContent; if (st.anchor) jumpEdit(st.anchor); refreshEditIfChanged(); }
+      if (edit.path !== st.path) loadEdit(st.path, st.anchor, st);
+      else { document.title = $('edit-title').textContent; rdSetMode(st); if (st.anchor) jumpEdit(st.anchor); refreshEditIfChanged(); }
     } else if (st.view === 'doc' && st.path) {
       // Fallback: the Emacs HTML export ({view:'doc', export:true}).
       if (docState.path !== st.path) loadDoc(st.path, st.anchor);
       else if (st.anchor) jumpToAnchor(st.anchor);
     } else if (st.view === 'reports') {
       loadReports();
+    } else if (st.view === 'read') {
+      loadRead();
     } else if (st.view === 'dash') {
       refreshSessions();
     }
@@ -1624,7 +1627,7 @@
     } finally { btn.disabled = false; }
   }
   $('capture-submit').addEventListener('click', submitCapture);
-  for (const id of ['dash-capture', 'dock-capture', 'chat-capture', 'reports-capture', 'doc-capture']) $(id).addEventListener('click', openCapture);
+  for (const id of ['dash-capture', 'dock-capture', 'chat-capture', 'reports-capture', 'read-capture', 'doc-capture']) $(id).addEventListener('click', openCapture);
 
   // ----------------------------------------------------------- new agent
 
@@ -1929,6 +1932,7 @@
   }
   function jumpEdit(anchor) {
     if (!edit.cm) return;
+    rp.armed = true; rp.userMoved = true; // a deliberate move: remember it
     if (!edit.cm.jump(anchor)) toast('Heading not found: ' + anchor);
   }
   // Taps on links in the org view: web links open outside, .org/.md links
@@ -1946,7 +1950,9 @@
     const abs = resolveRel(file, edit.path);
     if (/\.(org|md|markdown)$/i.test(abs)) {
       if (abs === normPath(edit.path) || abs === edit.real) { if (anchor) jumpEdit(anchor); return; }
-      openDoc(abs, anchor || undefined);
+      // Keep reading mode (and the paper⇄card pair) across links.
+      const pair = edit.pair && [edit.pair.paper, edit.pair.card].includes(abs) ? edit.pair : undefined;
+      navigate({ view: 'doc', path: abs, anchor: anchor || undefined, read: edit.reading || undefined, pair });
       return;
     }
     if (IMG_RE.test(abs)) { window.open('api/file?path=' + encodeURIComponent(abs), '_blank', 'noopener'); return; }
@@ -1988,7 +1994,8 @@
     }, 250);
   }
 
-  async function loadEdit(path, anchor) {
+  async function loadEdit(path, anchor, st) {
+    rdFlush();
     if (edit.dirty && edit.path !== path && !confirm('Discard unsaved edits to ' + (edit.path || '').split('/').pop() + '?')) {
       history.replaceState({ view: 'edit', path: edit.path }, '');
       return;
@@ -2015,11 +2022,14 @@
     if (title) { $('edit-title').textContent = title; document.title = title; }
     $('edit-save').hidden = edit.readOnly;
     $('edit-host').textContent = '';
+    rdHideResume();
     edit.cm = AcpEditor.create($('edit-host'), {
       doc: r.text, path: r.path, readOnly: edit.readOnly,
       onChange: onEditChange, onSave: saveEdit, onLink: onEditLink, resolveImage: editImageUrl,
     });
     edit.openedMs = Math.round(performance.now() - t0);
+    rdSetMode(st || { read: edit.reading, pair: edit.pair });
+    rdOpened(r.path, anchor);
     if (anchor) requestAnimationFrame(() => jumpEdit(anchor));
     let draft = null;
     try { draft = JSON.parse(localStorage.getItem(draftKey(r.path)) || 'null'); } catch (_) { }
@@ -2150,7 +2160,7 @@
       const b = el('button', 'row toc-row');
       b.style.setProperty('--lvl', Math.max(0, h.level - 1));
       b.innerHTML = (h.kw ? '<span class="toc-kw ' + esc(h.kw) + '">' + esc(h.kw) + '</span>' : '') + '<span class="lbl">' + esc(h.title.trim()) + '</span>';
-      b.addEventListener('click', () => { closeSheet(); setTimeout(() => edit.cm && edit.cm.jump(h.pos), 60); });
+      b.addEventListener('click', () => { closeSheet(); rp.armed = true; rp.userMoved = true; setTimeout(() => edit.cm && edit.cm.jump(h.pos), 60); });
       list.appendChild(b);
     }
     if (!list.childNodes.length) list.appendChild(el('div', 'empty', 'No headings'));
@@ -2178,6 +2188,250 @@
   $('toc-fold').addEventListener('click', () => { if (state.view === 'edit' && edit.cm) { edit.cm.foldAll(); closeSheet(); return; } $('doc-body').querySelectorAll('[class*="outline-"]').forEach(d => { if (/\boutline-[2-5]\b/.test(d.className)) d.classList.add('collapsed'); }); closeSheet(); });
   $('toc-unfold').addEventListener('click', () => { if (state.view === 'edit' && edit.cm) { edit.cm.unfoldAll(); closeSheet(); return; } $('doc-body').querySelectorAll('.collapsed').forEach(d => d.classList.remove('collapsed')); closeSheet(); });
   $('doc-back').addEventListener('click', () => history.back());
+
+  // ================================================================ read
+  // The Read tab (papers under readRoots, :article: notes) and the reading
+  // position every org-view doc keeps: saved to the server (shared by phone
+  // and tablet) ~2 s after scrolling stops and on pagehide, mirrored in
+  // localStorage for an instant restore. Docs opened from Read open in
+  // reading mode: read-only (no keyboard on tap) until the Edit pen.
+
+  const RP_LS = 'acp-readpos:';
+  const rp = { path: null, armed: false, userMoved: false, timer: null, lastSent: '', tok: 0, pending: null, imgT: null };
+
+  function rdMeasure() {
+    const cm = edit.cm;
+    if (!cm || !edit.real) return null;
+    const v = cm.view, sc = v.scrollDOM, rect = sc.getBoundingClientRect();
+    if (!rect.height) return null;
+    const h = Math.max(0, rect.top - v.documentTop);
+    const blk = v.lineBlockAtHeight(h);
+    const doc = v.state.doc, line = doc.lineAt(blk.from).number;
+    const bot = v.lineBlockAtHeight(h + rect.height - 1);
+    let fraction = blk.from / Math.max(1, doc.length);
+    if (bot.to >= doc.length - 1) fraction = 1;
+    let heading = '';
+    for (const hd of cm.headings()) { if (hd.line <= line) heading = hd.title.trim(); else break; }
+    return { path: edit.real, heading, line, fraction, scroll: sc.scrollTop / Math.max(1, sc.scrollHeight), offset: Math.round(h - blk.top), at: Date.now() };
+  }
+
+  function rdSave(beacon) {
+    clearTimeout(rp.timer); rp.timer = null;
+    if (!rp.armed || rp.path !== edit.real) return;
+    const p = rdMeasure();
+    if (!p) return;
+    const key = p.path + ':' + p.line + ':' + p.offset;
+    if (key === rp.lastSent) return;
+    rp.lastSent = key;
+    try { localStorage.setItem(RP_LS + p.path, JSON.stringify(p)); } catch (_) { }
+    const body = JSON.stringify(p);
+    if (beacon && navigator.sendBeacon && navigator.sendBeacon('api/read/position', new Blob([body], { type: 'application/json' }))) return;
+    rp.pending = fetch('api/read/position', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body, keepalive: true }).catch(() => { });
+  }
+  function rdFlush(beacon) { if (rp.timer || beacon) rdSave(beacon); }
+  window.addEventListener('pagehide', () => rdFlush(true));
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && state.view === 'edit') rdFlush(true); });
+
+  // Scroll so `line` sits `offset` px above the viewport top. CodeMirror
+  // estimates the height of unmeasured lines, so re-correct a few frames
+  // until it settles (stops as soon as the reader touches the page).
+  function rdScrollTo(line, offset) {
+    const cm = edit.cm;
+    if (!cm) return;
+    const v = cm.view, sc = v.scrollDOM, doc = v.state.doc;
+    const from = doc.line(Math.min(Math.max(1, line | 0), doc.lines)).from;
+    cm.jump(from); // unfolds and brings the line near the top
+    let i = 0, calm = 0;
+    const step = () => {
+      if (edit.cm !== cm || rp.userMoved) return;
+      const want = v.lineBlockAt(from).top + (offset || 0);
+      const d = want - (sc.getBoundingClientRect().top - v.documentTop);
+      if (Math.abs(d) > 1) { sc.scrollTop += d; calm = 0; } else calm++;
+      if (++i < 20 && calm < 3) setTimeout(step, 35);
+    };
+    setTimeout(step, 0);
+  }
+
+  function rdOpened(real, anchor) {
+    clearTimeout(rp.timer);
+    rp.path = real; rp.armed = false; rp.userMoved = false; rp.lastSent = ''; rp.timer = null;
+    const tok = ++rp.tok, cm = edit.cm, sc = cm.view.scrollDOM;
+    const arm = () => { rp.armed = true; rp.userMoved = true; };
+    for (const ev of ['touchstart', 'wheel', 'pointerdown', 'keydown']) sc.addEventListener(ev, arm, { passive: true });
+    sc.addEventListener('scroll', () => {
+      if (!rp.armed || edit.cm !== cm) return;
+      clearTimeout(rp.timer);
+      rp.timer = setTimeout(() => rdSave(), 2000);
+    }, { passive: true });
+    if (anchor) return; // a link to a heading wins over the saved position
+    let local = null;
+    try { local = JSON.parse(localStorage.getItem(RP_LS + real) || 'null'); } catch (_) { }
+    let restored = null;
+    const apply = p => {
+      if (!p || !(p.line > 1 || p.offset > 40) || edit.cm !== cm || rp.userMoved) return;
+      restored = p;
+      requestAnimationFrame(() => rdScrollTo(p.line, p.offset));
+      rdShowResume(p);
+      // Figures and math above/at the target change heights as they load:
+      // re-correct once they do, until the reader scrolls.
+      const host = $('edit-host'), t0 = Date.now();
+      const onImg = () => {
+        if (rp.userMoved || edit.cm !== cm || Date.now() - t0 > 8000) { host.removeEventListener('load', onImg, true); return; }
+        clearTimeout(rp.imgT);
+        rp.imgT = setTimeout(() => rdScrollTo(restored.line, restored.offset), 120);
+      };
+      host.addEventListener('load', onImg, true);
+    };
+    apply(local);
+    api('api/read/position?path=' + encodeURIComponent(real), undefined, 'GET').then(srv => {
+      if (tok !== rp.tok || !srv || !srv.line) return;
+      if (local && local.at >= srv.at) return;
+      try { localStorage.setItem(RP_LS + real, JSON.stringify(srv)); } catch (_) { }
+      if (!restored || restored.line !== srv.line) apply(srv);
+    }).catch(() => { });
+  }
+
+  let resumeT;
+  function rdShowResume(p) {
+    const pct = Math.round((p.fraction || 0) * 100);
+    $('rd-resume-t').textContent = 'Resume ' + pct + '%' + (p.heading ? ' · §' + p.heading : '');
+    $('rd-resume').hidden = false;
+    clearTimeout(resumeT);
+    resumeT = setTimeout(rdHideResume, 6000);
+  }
+  function rdHideResume() { $('rd-resume').hidden = true; }
+  $('rd-resume-over').addEventListener('click', () => {
+    rdHideResume();
+    if (!edit.cm) return;
+    rp.userMoved = true; rp.armed = true;
+    edit.cm.jump(0);
+    setTimeout(() => rdSave(), 150);
+  });
+
+  // Reading mode: read-only until the pen; the paper⇄card flip.
+  function rdSetMode(st) {
+    st = st || {};
+    edit.reading = !!st.read;
+    edit.pair = st.pair || null;
+    if (edit.cm) edit.cm.setReadOnly(edit.readOnly || edit.reading);
+    $('edit-pen').hidden = !edit.reading || edit.readOnly;
+    $('edit-save').hidden = edit.readOnly || edit.reading;
+    const flip = $('edit-flip');
+    flip.hidden = !(edit.pair && edit.pair.card && edit.pair.paper);
+    if (!flip.hidden) flip.textContent = edit.path === edit.pair.card ? 'Paper' : 'Card';
+    $('edit').classList.toggle('reading', edit.reading);
+  }
+  $('edit-pen').addEventListener('click', () => {
+    edit.reading = false;
+    if (edit.cm) edit.cm.setReadOnly(edit.readOnly);
+    $('edit-pen').hidden = true;
+    $('edit-save').hidden = edit.readOnly;
+    $('edit').classList.remove('reading');
+    if (history.state && history.state.read) history.replaceState(Object.assign({}, history.state, { read: undefined }), '');
+    toast('Editing: tap where you want the cursor');
+  });
+  $('edit-flip').addEventListener('click', () => {
+    const pr = edit.pair;
+    if (!pr) return;
+    rdSave();
+    const path = edit.path === pr.card ? pr.paper : pr.card;
+    navigate({ view: 'doc', path, read: edit.reading || undefined, pair: pr }, true);
+  });
+
+  // ------------------------------------------------------------ Read list
+  const rd = { items: [] };
+  async function loadRead() {
+    document.title = 'Read';
+    if (!rd.items.length) $('read-list').innerHTML = '<div class="empty">Loading…</div>';
+    try { if (rp.pending) await Promise.race([rp.pending, new Promise(r => setTimeout(r, 800))]); } catch (_) { }
+    try {
+      const j = await api('api/read', undefined, 'GET');
+      rd.items = j.items || [];
+      renderRead();
+    } catch (e) {
+      const list = $('read-list');
+      list.textContent = '';
+      list.appendChild(el('div', 'empty', '<b>Could not load</b>' + esc(e.message)));
+    }
+  }
+
+  function openRead(it, which) {
+    const pair = it.cardPath ? { paper: it.paperPath, card: it.cardPath } : undefined;
+    navigate({ view: 'doc', path: which === 'card' ? it.cardPath : it.paperPath, read: true, pair });
+  }
+
+  async function markRead(it, status) {
+    try {
+      await api('api/read/mark', { path: it.paperPath, status });
+      if (status === 'unread') try { for (const k of Object.keys(localStorage)) if (k.startsWith(RP_LS) && k.endsWith('/' + it.paperPath.split('/').slice(-2).join('/'))) localStorage.removeItem(k); } catch (_) { }
+      toast(status === 'done' ? 'Marked done' : status === 'unread' ? 'Marked unread' : 'Status from progress');
+      loadRead();
+    } catch (e) { toast(e.message, true); }
+  }
+
+  function readMenu(it) {
+    menuRows(it.title, [
+      { ico: '›', label: 'Open paper', sub: it.progress ? 'at ' + Math.round(it.progress.fraction * 100) + '%' : '', act: () => openRead(it, 'paper') },
+      it.cardPath && { ico: '❏', label: 'Open card', sub: 'LLM reading card', act: () => openRead(it, 'card') },
+      it.status !== 'done' && { ico: '✓', label: 'Mark done', act: () => markRead(it, 'done') },
+      it.status !== 'unread' && { ico: '↺', label: 'Mark unread', sub: 'forgets the position', act: () => markRead(it, 'unread') },
+      it.source && /^https?:/i.test(it.source) && { ico: '↗', label: 'Source', sub: it.source, act: () => window.open(it.source, '_blank', 'noopener') },
+      { ico: '⧉', label: 'Copy path', sub: shortPath(it.paperPath), act: () => navigator.clipboard.writeText(it.paperPath).then(() => toast('Copied'), () => toast('Copy failed', true)) },
+    ]);
+  }
+
+  function readCard(it) {
+    const c = el('div', 'rd-card st-' + it.status);
+    c.setAttribute('role', 'button');
+    c.tabIndex = 0;
+    const pct = it.progress ? Math.round(it.progress.fraction * 100) : 0;
+    const meta = [it.authors, it.year, it.minutes ? it.minutes + ' min' : '', it.figures ? it.figures + ' fig' : '', it.kind === 'article' ? 'note' : ''].filter(Boolean).join(' · ');
+    const chip = it.status === 'done' ? 'done' : it.status === 'reading' ? pct + '%' : it.order ? '#' + it.order : 'new';
+    c.innerHTML =
+      '<div class="rd-top"><div class="rd-t">' + esc(it.title) + '</div><span class="rd-chip">' + esc(chip) + '</span>' +
+      '<button type="button" class="rd-btn rd-more" aria-label="More">⋯</button></div>' +
+      (meta ? '<div class="rd-m">' + esc(meta) + '</div>' : '') +
+      (it.gist && it.gist.length ? '<ul class="rd-gist">' + it.gist.map(g => '<li><span>' + esc(g) + '</span></li>').join('') + '</ul>' : '') +
+      (it.progress && it.status !== 'unread' ? '<div class="rd-prog"><i style="width:' + pct + '%"></i></div>' : '') +
+      (it.cardPath || it.status === 'reading' ? '<div class="rd-foot"><span class="rd-cont">' + (it.progress && it.status === 'reading' ? 'continue ' + esc(it.progress.heading ? '§' + it.progress.heading : 'at ' + pct + '%') : '') + '</span>' +
+      (it.cardPath ? '<button type="button" class="rd-btn rd-card-btn">Card</button>' : '') + '</div>' : '');
+    let lp = null, fired = false, x0 = 0, y0 = 0;
+    c.addEventListener('pointerdown', e => {
+      fired = false; x0 = e.clientX; y0 = e.clientY;
+      clearTimeout(lp);
+      lp = setTimeout(() => { fired = true; if (navigator.vibrate) navigator.vibrate(10); readMenu(it); }, 480);
+    });
+    c.addEventListener('pointermove', e => { if (Math.abs(e.clientX - x0) + Math.abs(e.clientY - y0) > 10) clearTimeout(lp); });
+    for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) c.addEventListener(ev, () => clearTimeout(lp));
+    c.addEventListener('contextmenu', e => e.preventDefault());
+    c.addEventListener('click', e => {
+      if (fired) { fired = false; return; }
+      if (e.target.closest('.rd-more')) { readMenu(it); return; }
+      if (e.target.closest('.rd-card-btn')) { openRead(it, 'card'); return; }
+      openRead(it, 'paper');
+    });
+    return c;
+  }
+
+  function renderRead() {
+    const list = $('read-list');
+    list.textContent = '';
+    const items = rd.items;
+    const reading = items.filter(i => i.status === 'reading').sort((a, b) => ((b.progress && b.progress.updated) || 0) - ((a.progress && a.progress.updated) || 0));
+    const next = items.filter(i => i.status === 'unread');
+    const done = items.filter(i => i.status === 'done');
+    $('read-sub').textContent = items.length + (items.length === 1 ? ' paper' : ' papers') + (reading.length ? ' · ' + reading.length + ' in progress' : '') + (done.length ? ' · ' + done.length + ' done' : '');
+    for (const [title, group] of [['Continue reading', reading], ['Up next', next], ['Done', done]]) {
+      if (!group.length) continue;
+      list.appendChild(el('div', 'section-h rd-h', esc(title) + ' <span class="count">' + group.length + '</span>'));
+      for (const it of group) list.appendChild(readCard(it));
+    }
+    if (!items.length) list.appendChild(el('div', 'empty', '<b>Nothing to read</b>No papers under the read roots.'));
+  }
+
+  $('dock-read').addEventListener('click', () => navigate({ view: 'read' }));
+  $('read-back').addEventListener('click', () => history.back());
+  // ============================================================== /read
 
   // ----------------------------------------------------------- appearance
   // Theme, background image and its strength, kept in localStorage. The
@@ -2859,6 +3113,7 @@
     if (params.get('doc')) openDoc(params.get('doc'));
     if (params.get('edit')) openEdit(params.get('edit'));
     if (params.get('view') === 'reports') navigate({ view: 'reports' });
+    if (params.get('view') === 'read') navigate({ view: 'read' });
   });
   if (params.get('capture')) setTimeout(openCapture, 100);
   // Warm the org view's CodeMirror bundle once the app is idle, so the
