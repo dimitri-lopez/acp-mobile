@@ -120,7 +120,7 @@
     <main id="reports-list" class="scroll"></main>
   </section>
 
-  <!-- Document viewer (org via Emacs, markdown client-side) -->
+  <!-- Rendered export (fallback): org via Emacs HTML export -->
   <section id="doc" class="view" aria-label="Document">
     <header class="bar">
       <button class="icon-btn" id="doc-back" aria-label="Back"><svg><use href="#i-back"/></svg></button>
@@ -132,12 +132,13 @@
     <main id="doc-scroll" class="scroll"><article id="doc-body" class="md org"></article></main>
   </section>
 
-  <!-- Editor (CodeMirror 6, saved through the Emacs daemon) -->
+  <!-- Org view: CodeMirror 6 live preview, reads and edits .org/.md, saves through the Emacs daemon -->
   <section id="edit" class="view" aria-label="Editor">
     <header class="bar">
       <button class="icon-btn" id="edit-back" aria-label="Back"><svg><use href="#i-back"/></svg></button>
       <div class="bar-title"><h1 id="edit-title">File</h1><div class="bar-sub" id="edit-sub"></div></div>
-      <button class="icon-btn" id="edit-view" aria-label="Read-only view"><svg><use href="#i-doc"/></svg></button>
+      <button class="icon-btn" id="edit-toc" aria-label="Contents"><svg><use href="#i-toc"/></svg></button>
+      <button class="icon-btn" id="edit-more" aria-label="More"><svg><use href="#i-more"/></svg></button>
       <button class="save-btn" id="edit-save" disabled>Save</button>
     </header>
     <main id="edit-host" class="editor-host"></main>
