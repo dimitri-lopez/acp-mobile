@@ -121,7 +121,7 @@ func TestDocEditor(t *testing.T) {
 	// Unsaved edits in the Emacs buffer: 409 as well.
 	emacsReply = `"modified"`
 	code, m = docPost(t, map[string]string{"path": note, "text": "mine", "version": docVersion([]byte(evil))})
-	if code != http.StatusConflict || !strings.Contains(m["error"].(string), "Emacs") {
+	if code != http.StatusConflict || m["reason"] != "emacs-modified" {
 		t.Errorf("modified: %d %v", code, m)
 	}
 	emacsReply = ""

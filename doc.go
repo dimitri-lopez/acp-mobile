@@ -146,7 +146,7 @@ func handleDoc(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func writeConflict(w http.ResponseWriter, real, reason string) {
+func writeConflict(w http.ResponseWriter, real, reason, msg string) {
 	st, err := readDocState(real)
 	if err != nil {
 		writeJSONError(w, http.StatusInternalServerError, err.Error())
@@ -155,7 +155,7 @@ func writeConflict(w http.ResponseWriter, real, reason string) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusConflict)
 	json.NewEncoder(w).Encode(map[string]interface{}{
-		"error": reason, "conflict": true, "path": st.Path,
+		"error": msg, "reason": reason, "path": st.Path,
 		"text": st.Text, "version": st.Version, "mtime": st.Mtime,
 	})
 }
@@ -189,7 +189,7 @@ func saveDoc(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusInternalServerError, err.Error())
 		return
 	} else if docVersion(cur) != req.Version {
-		writeConflict(w, real, "changed elsewhere")
+		writeConflict(w, real, "changed", "changed elsewhere")
 		return
 	}
 
@@ -225,10 +225,10 @@ func saveDoc(w http.ResponseWriter, r *http.Request) {
 	switch res {
 	case "ok":
 	case "conflict":
-		writeConflict(w, real, "changed elsewhere")
+		writeConflict(w, real, "changed", "changed elsewhere")
 		return
 	case "modified":
-		writeConflict(w, real, "unsaved edits in Emacs: save or revert the buffer there first")
+		writeConflict(w, real, "emacs-modified", "unsaved edits in Emacs: save or revert the buffer there first")
 		return
 	default:
 		writeJSONError(w, http.StatusBadGateway, "unexpected reply from Emacs: "+res)
