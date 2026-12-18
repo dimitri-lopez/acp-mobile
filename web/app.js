@@ -1589,7 +1589,6 @@
     }
     if (edit.path !== path) return;
     edit.real = r.path; edit.version = r.version; edit.saved = r.text;
-    $('edit-sub').textContent = shortPath(r.path.replace(/\/[^/]+$/, ''));
     $('edit-host').textContent = '';
     edit.cm = AcpEditor.create($('edit-host'), { doc: r.text, path: r.path, onChange: onEditChange, onSave: saveEdit });
     let draft = null;

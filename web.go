@@ -59,7 +59,12 @@ func serveIndex(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Security-Policy", contentSecurityPolicy(nonce))
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.Write(bytes.ReplaceAll(indexHTML, []byte("__CSP_NONCE__"), []byte(nonce)))
+	html := indexHTML
+	if devWebDir != "" {
+		html = devIndex()
+		w.Header().Set("Cache-Control", "no-store")
+	}
+	w.Write(bytes.ReplaceAll(html, []byte("__CSP_NONCE__"), []byte(nonce)))
 }
 
 // isPublicAsset reports paths served without the auth cookie: the web app
@@ -79,7 +84,9 @@ func registerWebRoutes(mux *http.ServeMux) {
 			return
 		}
 		securityHeaders(w)
-		if strings.HasPrefix(name, "vendor/") || strings.HasPrefix(name, "icons/") {
+		if devWebDir != "" {
+			w.Header().Set("Cache-Control", "no-store")
+		} else if strings.HasPrefix(name, "vendor/") || strings.HasPrefix(name, "icons/") {
 			w.Header().Set("Cache-Control", "public, max-age=86400")
 		} else {
 			w.Header().Set("Cache-Control", "no-cache")
@@ -92,8 +99,15 @@ func registerWebRoutes(mux *http.ServeMux) {
 		securityHeaders(w)
 		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-cache")
+		if devWebDir != "" {
+			w.Write([]byte(devSW))
+			return
+		}
 		w.Write(mustRead("sw.js"))
 	})
+	if devWebDir != "" {
+		mux.HandleFunc("/dev/reload", handleDevReload)
+	}
 	mux.HandleFunc("/manifest.json", func(w http.ResponseWriter, r *http.Request) {
 		securityHeaders(w)
 		w.Header().Set("Content-Type", "application/manifest+json")
