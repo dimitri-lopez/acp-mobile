@@ -395,6 +395,53 @@
   // render replaces it a moment later (renderAll clears #thread-inner).
   const SNAP_MAX = 8;
   const snaps = new Map();
+  // Parked chats: leaving a chat keeps its socket open and its state and
+  // rendered thread in memory; updates that arrive meanwhile are buffered.
+  // Coming back swaps it all in with no reconnect and no replay.
+  const PARK_MAX = 6;
+  const parked = new Map();
+  function parkChat() {
+    if (!chat.pid || chat.replaying || !chat.ws || chat.ws.readyState !== 1) return false;
+    flushRender(); // nothing of this chat may render into the next one
+    const frag = document.createDocumentFragment();
+    while (inner.firstChild) frag.appendChild(inner.firstChild);
+    frag.querySelectorAll('.tool-sum').forEach(n => n.remove());
+    clearTimeout(chat.replayTimer); clearTimeout(chat.reconnectTimer);
+    const entry = { state: Object.assign({}, chat), frag, scroll: atBottom ? -1 : thread.scrollTop, buf: [], dead: false };
+    const ws = chat.ws;
+    ws.onmessage = e => entry.buf.push(e.data);
+    ws.onclose = () => { entry.dead = true; };
+    parked.delete(chat.pid);
+    parked.set(chat.pid, entry);
+    while (parked.size > PARK_MAX) {
+      const [k, old] = parked.entries().next().value;
+      parked.delete(k);
+      if (old.state.ws) { old.state.ws.onclose = null; old.state.ws.close(); }
+    }
+    snaps.delete(chat.pid);
+    chat.ws = null;
+    return true;
+  }
+  function unparkChat(pid) {
+    const e = parked.get(pid);
+    if (!e) return false;
+    parked.delete(pid);
+    if (e.dead || !e.state.ws || e.state.ws.readyState !== 1) {
+      snaps.set(pid, { frag: e.frag, title: e.state.title, scroll: e.scroll });
+      return false;
+    }
+    const keep = { quote: chat.quote };
+    Object.assign(chat, e.state, keep);
+    inner.appendChild(e.frag);
+    attachWs(chat.ws);
+    for (const d of e.buf) { try { handle(JSON.parse(d), true); } catch (_) {} }
+    groupTools();
+    if (e.scroll < 0) scrollToBottom(); else thread.scrollTop = e.scroll;
+    setConn(chat.busy ? 'busy' : 'ok');
+    setBusy(chat.busy);
+    updateComposer(); renderBelt(); renderPad();
+    return true;
+  }
   function saveSnap() {
     if (!chat.pid || chat.replaying || !inner.children.length) return;
     const frag = document.createDocumentFragment();
@@ -416,7 +463,7 @@
   }
 
   function disconnectChat() {
-    saveSnap();
+    if (!parkChat()) saveSnap();
     if (chat.ws) { chat.ws.onclose = null; chat.ws.close(); }
     chat.ws = null;
     clearTimeout(chat.reconnectTimer);
@@ -438,6 +485,7 @@
     clearQuote();
     updateChatChrome();
     chat.snapShown = false;
+    if (unparkChat(pid)) { chat.title = s ? sessionName(s) : chat.title; updateChatChrome(); return; }
     showSnap(pid);
     connect();
   }
@@ -452,12 +500,16 @@
     chat.replayBuf = [];
     chat.replayStart = Date.now();
     chat.replayHasCmds = false;
-    setConn('');
+    setConn(chat.snapShown ? 'ok' : '');
     if (chat.resuming) replayNote();
     ws.onopen = () => {
       chat.reconnectDelay = 1000;
       chat.replayTimer = setTimeout(finishReplay, replayIdle());
     };
+    attachWs(ws);
+  }
+
+  function attachWs(ws) {
     ws.onmessage = e => {
       let msg;
       try { msg = JSON.parse(e.data); } catch (_) { return; }
@@ -854,7 +906,7 @@
     const s = sessions.find(x => x.pid === chat.pid);
     const parts = [];
     if (chat.ws && chat.ws.readyState === 3) parts.push('disconnected');
-    else if (chat.replaying) parts.push('connecting…');
+    else if (chat.replaying && !chat.snapShown) parts.push('connecting…');
     else if (chat.busy) parts.push('working');
     const proj = s ? s.project : chat.cwd ? chat.cwd.split('/').pop() : '';
     if (proj) parts.push(proj);
