@@ -9,7 +9,10 @@ import (
 func TestRenameValidation(t *testing.T) {
 	var gotID, gotTitle string
 	old := renameHermesSession
-	renameHermesSession = func(_ context.Context, id, title string) ([]byte, error) { gotID, gotTitle = id, title; return nil, nil }
+	renameHermesSession = func(_ context.Context, id, title string) ([]byte, error) {
+		gotID, gotTitle = id, title
+		return nil, nil
+	}
 	defer func() { renameHermesSession = old }()
 	for _, c := range []struct {
 		body string

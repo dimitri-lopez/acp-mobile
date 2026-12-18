@@ -38,7 +38,8 @@
       const dx = e.clientX - s.x, dy = e.clientY - s.y;
       if (!s.axis) {
         if (Math.abs(dx) < LOCK && Math.abs(dy) < LOCK) return;
-        if (Math.abs(dx) > Math.abs(dy) * 1.2) {
+        // Lax: anything flatter than ~48° counts as horizontal.
+        if (Math.abs(dx) > Math.abs(dy) * 0.9) {
           if (!h.start(s.target, dx)) { s = null; return; }
           s.axis = 'x';
           try { el.setPointerCapture(s.id); } catch (_) {}

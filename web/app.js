@@ -390,7 +390,33 @@
     setBusy(false);
   }
 
+  // Snapshots: the rendered thread of recently visited chats, shown at once
+  // when you come back while the socket reconnects and replays; the live
+  // render replaces it a moment later (renderAll clears #thread-inner).
+  const SNAP_MAX = 8;
+  const snaps = new Map();
+  function saveSnap() {
+    if (!chat.pid || chat.replaying || !inner.children.length) return;
+    const frag = document.createDocumentFragment();
+    while (inner.firstChild) frag.appendChild(inner.firstChild);
+    frag.querySelectorAll('.tool-sum').forEach(n => n.remove());
+    snaps.delete(chat.pid);
+    snaps.set(chat.pid, { frag, title: chat.title, scroll: atBottom ? -1 : thread.scrollTop });
+    while (snaps.size > SNAP_MAX) snaps.delete(snaps.keys().next().value);
+  }
+  function showSnap(pid) {
+    const s = snaps.get(pid);
+    if (!s) return false;
+    snaps.delete(pid);
+    inner.appendChild(s.frag);
+    inner.querySelectorAll(':scope > .item').forEach(n => n.classList.remove('run-hidden'));
+    if (s.scroll < 0) scrollToBottom(); else thread.scrollTop = s.scroll;
+    chat.snapShown = true;
+    return true;
+  }
+
   function disconnectChat() {
+    saveSnap();
     if (chat.ws) { chat.ws.onclose = null; chat.ws.close(); }
     chat.ws = null;
     clearTimeout(chat.reconnectTimer);
@@ -411,6 +437,8 @@
     markViewed(s);
     clearQuote();
     updateChatChrome();
+    chat.snapShown = false;
+    showSnap(pid);
     connect();
   }
 
@@ -481,6 +509,7 @@
     return Math.max(150, Math.min(2500, RESUME_WAIT - (Date.now() - chat.replayStart)));
   }
   function replayNote() {
+    if (chat.snapShown) return; // the snapshot is on screen; no spinner
     chat.replayNoteAt = Date.now();
     let n = inner.querySelector(':scope > .replay-note');
     if (!n) { inner.textContent = ''; n = el('div', 'replay-note'); inner.appendChild(n); }
@@ -517,6 +546,7 @@
     }
     if (lastWasPerm) setBusy(true);
     chat.renderFrom = lastTurnStart();
+    chat.snapShown = false;
     renderAll();
     chat.lastReplay = { messages: msgs.length, items: chat.items.length, rendered: chat.items.length - chat.renderFrom, ms: Math.round(performance.now() - t0) };
     setConn(chat.busy ? 'busy' : 'ok');
@@ -1508,7 +1538,7 @@
     },
     move(dx) {
       if (sw.mode === 'quote') {
-        if (dx > 0 || dx < -PAGE_AT * 1.4) { itemReset(sw.item); sw.mode = 'page'; }
+        if (dx > 0 || dx < -PAGE_AT) { itemReset(sw.item); sw.mode = 'page'; }
         else {
           const x = Math.max(dx, -QUOTE_MAX - (Math.max(0, -dx - QUOTE_MAX) * 0.2));
           const e = sw.item.el;
@@ -1524,11 +1554,13 @@
     },
     end(dx, vx, cancelled) {
       if (sw.mode === 'quote') {
+        // A quick flick pages; a slow drag to the reply icon quotes.
+        if (!cancelled && vx < -0.7 && dx < -28) { itemReset(sw.item); switchSession(1); sw = null; return; }
         if (!cancelled && dx <= -56) { setQuote(quoteFromItem(sw.item)); if (navigator.vibrate) navigator.vibrate(10); promptEl.focus(); }
         itemReset(sw.item);
       } else {
         const w = thread.clientWidth;
-        if (!cancelled && (Math.abs(dx) > w * 0.3 || (Math.abs(vx) > 0.6 && Math.abs(dx) > 60))) switchSession(dx < 0 ? 1 : -1);
+        if (!cancelled && (Math.abs(dx) > w * 0.18 || (Math.abs(vx) > 0.3 && Math.abs(dx) > 28))) switchSession(dx < 0 ? 1 : -1);
         else pageReset();
       }
       sw = null;
@@ -1539,7 +1571,7 @@
     start() { return true; },
     move(dx) { pageMove(dx); },
     end(dx, vx, cancelled) {
-      if (!cancelled && (Math.abs(dx) > 90 || Math.abs(vx) > 0.6)) switchSession(dx < 0 ? 1 : -1); else pageReset();
+      if (!cancelled && (Math.abs(dx) > 60 || (Math.abs(vx) > 0.3 && Math.abs(dx) > 24))) switchSession(dx < 0 ? 1 : -1); else pageReset();
     },
   });
 

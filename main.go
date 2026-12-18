@@ -387,6 +387,16 @@ func main() {
 		}
 	}
 
+	// Keep the Read list warm: the :article: notes scan takes ~2 s cold and
+	// expires after a minute, so refresh it in the background instead of on a
+	// request.
+	go func() {
+		for {
+			listReadItems()
+			time.Sleep(50 * time.Second)
+		}
+	}()
+
 	// Listen on localhost
 	go func() {
 		log.Fatal(makeServer(fmt.Sprintf("127.0.0.1:%s", port)).ListenAndServe())
