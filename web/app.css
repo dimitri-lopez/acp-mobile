@@ -488,6 +488,7 @@ svg { width: 22px; height: 22px; flex: none; }
    Theme tokens: component rules below use only these custom properties
    (no literal colours, radii or fonts), so a theme can swap them. */
 :root {
+  --edge-back-size: 48px;
   --surface: var(--bg-raised);
   --surface-2: var(--n2);
   --border: var(--n3);
@@ -543,3 +544,11 @@ svg { width: 22px; height: 22px; flex: none; }
 .row-btn small { display: block; font-weight: 400; font-size: 13px; color: var(--muted); }
 .row-btn.warn { border-color: var(--warn); }
 .md .org-path { text-decoration: underline dotted var(--link); text-underline-offset: 3px; cursor: pointer; color: var(--link); }
+
+/* Right-edge back swipe indicator (gestures.js edgeBack). */
+.edge-back{position:fixed;right:calc(-1 * var(--edge-back-size));top:40%;z-index:1000;width:var(--edge-back-size);height:var(--edge-back-size);
+  border-radius:50%;display:grid;place-items:center;background:var(--surface);border:1px solid var(--border);color:var(--muted);
+  opacity:0;pointer-events:none;transition:opacity .12s,background .12s,color .12s}
+.edge-back svg{width:24px;height:24px;stroke:currentColor;fill:none;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
+.edge-back.dragging{opacity:1;transition:opacity .12s,background .12s,color .12s}
+.edge-back.armed{background:var(--accent);color:var(--surface)}

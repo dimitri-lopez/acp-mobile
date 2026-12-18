@@ -9,6 +9,7 @@
   'use strict';
 
   const LOCK = 10;
+  const EDGE = 24; // px from the right edge where a back swipe starts
 
   // Elements that scroll horizontally on their own keep their gestures.
   function inHScroller(target, root) {
@@ -27,6 +28,7 @@
     let s = null;
     el.addEventListener('pointerdown', e => {
       if (e.pointerType === 'mouse' && e.button !== 0) return;
+      if (e.clientX > window.innerWidth - EDGE) return; // right edge belongs to edgeBack
       if (inHScroller(e.target, el)) return;
       if (e.target.closest('input, textarea, select')) return;
       s = { id: e.pointerId, x: e.clientX, y: e.clientY, t: e.timeStamp, axis: null, target: e.target, lx: e.clientX, lt: e.timeStamp, vx: 0 };
@@ -98,5 +100,43 @@
     scrollEl.addEventListener('touchcancel', end);
   }
 
-  window.Gestures = { hswipe, pulldown };
+  // edgeBack(onBack): swiping inwards from the right edge goes back, like Boox
+  // devices. A round arrow follows the finger and arms past THRESH; releasing
+  // armed calls onBack(). Taps at the edge still reach the page.
+  function edgeBack(onBack) {
+    const THRESH = 72;
+    const ind = document.createElement('div');
+    ind.className = 'edge-back';
+    ind.innerHTML = '<svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg>';
+    document.body.appendChild(ind);
+    let s = null;
+    const reset = () => { ind.classList.remove('dragging', 'armed'); ind.style.transform = ''; s = null; };
+    window.addEventListener('touchstart', e => {
+      if (e.touches.length !== 1) { s = null; return; }
+      const t = e.touches[0];
+      s = t.clientX > window.innerWidth - EDGE ? { x: t.clientX, y: t.clientY, on: false } : null;
+    }, { passive: true, capture: true });
+    window.addEventListener('touchmove', e => {
+      if (!s) return;
+      const t = e.touches[0], dx = s.x - t.clientX, dy = t.clientY - s.y;
+      if (!s.on) {
+        if (dx > LOCK && dx > Math.abs(dy) * 1.2) { s.on = true; ind.classList.add('dragging'); }
+        else if (Math.abs(dy) > LOCK || dx < -LOCK) { s = null; return; }
+        else return;
+      }
+      e.preventDefault(); e.stopPropagation();
+      const d = Math.min(dx, 140);
+      ind.style.top = (t.clientY - 24) + 'px';
+      ind.style.transform = 'translateX(' + (-d * 0.6) + 'px)';
+      ind.classList.toggle('armed', dx >= THRESH);
+    }, { passive: false, capture: true });
+    const end = () => {
+      if (s && s.on) { const fire = ind.classList.contains('armed'); reset(); if (fire) onBack(); return; }
+      s = null;
+    };
+    window.addEventListener('touchend', end, { capture: true });
+    window.addEventListener('touchcancel', () => reset(), { capture: true });
+  }
+
+  window.Gestures = { hswipe, pulldown, edgeBack };
 })();

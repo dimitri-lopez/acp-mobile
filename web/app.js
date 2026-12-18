@@ -1101,6 +1101,13 @@
 
   // ------------------------------------------------------------ gestures
 
+  // Right-edge swipe inwards = Back (Boox style): closes an open sheet, else
+  // goes back one view; does nothing on the dashboard.
+  if (window.Gestures && Gestures.edgeBack) Gestures.edgeBack(() => {
+    if (openSheetId) closeSheet();
+    else if (state.view !== 'dash') history.back();
+  });
+
   // Chat: a short horizontal drag on a message quotes it (Telegram-style,
   // drag left); a long drag or a drag on empty space pages to the
   // neighbouring session, like Collie's pane pager.
