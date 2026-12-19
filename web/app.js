@@ -4300,8 +4300,15 @@
   refreshSessions().then(() => {
     const pid = +params.get('pid');
     if (pid && sessions.some(s => s.pid === pid)) navigate({ view: 'chat', pid });
-    if (params.get('doc')) openDoc(params.get('doc'));
+    // Deep links: ?doc=<path>[&read=1][&h=<heading>] (from Discord, notes,
+    // agents). The query is cleared once used so a reload lands on Home.
+    if (params.get('doc')) {
+      const d = params.get('doc'), h = params.get('h') || undefined;
+      const read = params.get('read') === '1' || /\/papers\/[^/]+\/(paper|card)\.org$/.test(d);
+      navigate(Object.assign({ view: 'doc', path: d }, h ? { anchor: h } : {}, read ? { read: true } : {}));
+    }
     if (params.get('edit')) openEdit(params.get('edit'));
+    if (location.search) history.replaceState(history.state, '', location.pathname + location.hash);
     if (params.get('view') === 'reports') navigate({ view: 'reports' });
     if (params.get('view') === 'read') navigate({ view: 'read' });
   });
