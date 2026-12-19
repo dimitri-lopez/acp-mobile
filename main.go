@@ -316,6 +316,13 @@ func main() {
 				doc = p[1:] // ~/…
 			}
 			q.Set("doc", doc)
+			ua := r.UserAgent()
+			if q.Get("stay") == "" && strings.Contains(ua, "Android") && !strings.Contains(ua, "AgentAndroid") {
+				// A phone browser (Discord hands links to it): offer the Agent app.
+				serveAppHandoff(w, r, q)
+				return
+			}
+			q.Del("stay")
 			http.Redirect(w, r, "/?"+q.Encode(), http.StatusFound)
 			return
 		}
