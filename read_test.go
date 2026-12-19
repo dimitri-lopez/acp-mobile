@@ -1,7 +1,11 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
+	"image"
+	"image/color"
+	"image/png"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -88,10 +92,10 @@ func TestReadList(t *testing.T) {
 		t.Fatalf("reading-list order wrong: %s %d, %s %d", items[0].Key, items[0].Order, items[1].Key, items[1].Order)
 	}
 	s := items[1]
-	if s.Title != "A paper about things" || s.Authors != "Smith, …, Jones" || s.Year != "2025" || s.Source != "https://arxiv.org/abs/1" {
+	if s.Title != "A paper about things" || s.Authors != "Smith … Jones" || s.AuthorsFull != "Smith, …, Jones" || s.Year != "2025" || s.Source != "https://arxiv.org/abs/1" {
 		t.Fatalf("meta: %+v", s)
 	}
-	if s.CardPath != filepath.Join(papers, "smith2025-x", "card.org") || len(s.Gist) != 3 || s.Figures != 2 || s.Words == 0 || s.Minutes != 1 {
+	if s.CardPath != filepath.Join(papers, "smith2025-x", "card.org") || len(s.Gist) != 3 || s.Gist[0].Label != "•" || s.Figures != 2 || s.Words == 0 || s.Minutes != 1 {
 		t.Fatalf("card/figures/words: %+v", s)
 	}
 	if s.Status != "unread" || s.Progress != nil {
@@ -154,6 +158,131 @@ func TestReadPosition(t *testing.T) {
 	}
 	if _, ok := loadReadState().Positions[paper]; ok {
 		t.Fatal("unread should clear the position")
+	}
+}
+
+func TestShortenAuthors(t *testing.T) {
+	cases := map[string]string{
+		"":                                 "",
+		"Parag":                            "Parag",
+		"Yang, Karspeck, Shaman":           "Yang, Karspeck, Shaman",
+		"Whitehouse, Whiteley, Rimella":    "Whitehouse, Whiteley, Rimella",
+		"Hines, Mathis, Johansson, Reed, Biggerstaff, Borchering": "Hines … Borchering",
+		"Aygün, Belyaeva, …, Brenner": "Aygün … Brenner",
+		"Novikov, Vũ, Eisenberger, …, Balog": "Novikov … Balog",
+		"Steyn, Parag, Thompson, Donnelly": "Steyn … Donnelly",
+	}
+	for in, want := range cases {
+		if got := shortenAuthors(in); got != want {
+			t.Errorf("shortenAuthors(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestGistSymbol(t *testing.T) {
+	cases := []struct {
+		in, label, text string
+	}{
+		{"The question: does it work?", "?", "does it work?"},
+		{"The problem: \\(R_t\\) was unclear", "?", "\\(R_t\\) was unclear"},
+		{"What they did: pooled forecasts", "→", "pooled forecasts"},
+		{"What they built: EpiFilter", "→", "EpiFilter"},
+		{"Headline: no model type was best", "★", "no model type was best"},
+		{"The headline: it works", "★", "it works"},
+		{"Plain bullet without prefix", "•", "Plain bullet without prefix"},
+	}
+	for _, c := range cases {
+		l, s := gistSymbol(c.in)
+		if l != c.label || s != c.text {
+			t.Errorf("gistSymbol(%q) = %q %q, want %q %q", c.in, l, s, c.label, c.text)
+		}
+	}
+}
+
+func TestCardSections(t *testing.T) {
+	card := `#+title: Card: X
+* Gist
+- The question: q?
+* Read first
+- [[file:paper.org::*Methods][Methods]] — first
+- Discussion — second
+* Questions to hold while reading
+- Is it right?
+- Does it fit?
+* For EMBERS
+- I3.2 evidence
+* Not shown
+- ignored
+`
+	secs := cardSections(card)
+	if len(secs) != 3 {
+		t.Fatalf("sections = %+v", secs)
+	}
+	want := []struct {
+		title string
+		n     int
+		first string
+	}{{"Read first", 2, "Methods — first"}, {"Questions", 2, "Is it right?"}, {"For EMBERS", 1, "I3.2 evidence"}}
+	for i, w := range want {
+		if secs[i].Title != w.title || len(secs[i].Items) != w.n || secs[i].Items[0] != w.first {
+			t.Errorf("section %d = %+v, want %s %d %q", i, secs[i], w.title, w.n, w.first)
+		}
+	}
+}
+
+func TestReadThumb(t *testing.T) {
+	papers, _ := readFixture(t)
+	dir := filepath.Join(papers, "smith2025-x")
+	os.MkdirAll(filepath.Join(dir, "figures"), 0o700)
+	// 4x2 red PNG referenced by paper.org; a second image in figures/.
+	img := image.NewRGBA(image.Rect(0, 0, 4, 2))
+	for x := 0; x < 4; x++ {
+		for y := 0; y < 2; y++ {
+			img.Set(x, y, color.RGBA{R: 200, G: 30, B: 40, A: 255})
+		}
+	}
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, img); err != nil {
+		t.Fatal(err)
+	}
+	os.WriteFile(filepath.Join(dir, "figures", "fig1.png"), buf.Bytes(), 0o600)
+	paper := filepath.Join(dir, "paper.org")
+	os.WriteFile(paper, []byte(testPaper+"\n* Deep\n[[file:figures/fig1.png]]\n"), 0o600)
+	readCache.Lock()
+	readCache.m = map[string]readCacheEntry{}
+	readCache.Unlock()
+	var item readItem
+	for _, it := range listReadItems() {
+		if it.Kind == "paper" && it.Key == "smith2025-x" {
+			item = it
+		}
+	}
+	if item.Thumb == "" {
+		t.Fatal("paper with a figure has no thumb URL")
+	}
+	rec := httptest.NewRecorder()
+	handleReadThumb(rec, httptest.NewRequest("GET", "/"+item.Thumb, nil))
+	if rec.Code != 200 || rec.Body.Len() < 20 {
+		t.Fatalf("thumb: %d %q", rec.Code, rec.Body.String())
+	}
+	// Cache lives under the state dir, never beside the paper.
+	cached, _ := filepath.Glob(filepath.Join(stateDir(), "thumbs", "*.png"))
+	if len(cached) == 0 {
+		t.Fatal("no thumb cached under the state dir")
+	}
+	if beside, _ := filepath.Glob(filepath.Join(dir, "*.png")); len(beside) != 0 {
+		t.Fatalf("thumb written into the papers folder: %v", beside)
+	}
+	// A paper without figures gets no URL and a 404.
+	for _, it := range listReadItems() {
+		if it.Key == "lee2024-y" && it.Thumb != "" {
+			t.Fatalf("paper without figures has thumb %q", it.Thumb)
+		}
+	}
+	rec = httptest.NewRecorder()
+	handleReadThumb(rec, httptest.NewRequest("GET", "/api/read/thumb?path="+filepath.Join(papers, "lee2024-y", "paper.org"), nil))
+	if rec.Code != 404 {
+		t.Fatalf("thumb without figure: %d", rec.Code)
 	}
 }
 

@@ -70,23 +70,40 @@ type readProgress struct {
 	Updated  int64   `json:"updated,omitempty"`
 }
 
+// gistPoint is one Gist bullet with its symbol label ('?', '→', '★')
+// pulled from the card's "The question:", "What they did:",
+// "Headline:" prefixes.
+type gistPoint struct {
+	Label string `json:"label"`
+	Text  string `json:"text"`
+}
+
+// readSection is one list section of card.org shown when a card expands.
+type readSection struct {
+	Title string   `json:"title"`
+	Items []string `json:"items"`
+}
+
 type readItem struct {
-	Key       string        `json:"key"`
-	Kind      string        `json:"kind"` // "paper" | "article"
-	Title     string        `json:"title"`
-	Authors   string        `json:"authors,omitempty"`
-	Year      string        `json:"year,omitempty"`
-	Source    string        `json:"source,omitempty"`
-	PaperPath string        `json:"paperPath"`
-	CardPath  string        `json:"cardPath,omitempty"`
-	Gist      []string      `json:"gist,omitempty"`
-	Figures   int           `json:"figures"`
-	Words     int           `json:"words"`
-	Minutes   int           `json:"minutes"`
-	Progress  *readProgress `json:"progress,omitempty"`
-	Status    string        `json:"status"`          // unread | reading | done
-	Order     int           `json:"order,omitempty"` // 1-based position in the reading list, 0 = not listed
-	Mtime     int64         `json:"mtime"`
+	Key         string        `json:"key"`
+	Kind        string        `json:"kind"` // "paper" | "article"
+	Title       string        `json:"title"`
+	Authors     string        `json:"authors,omitempty"` // shortened: First … Last
+	AuthorsFull string        `json:"authorsFull,omitempty"`
+	Year        string        `json:"year,omitempty"`
+	Source      string        `json:"source,omitempty"`
+	PaperPath   string        `json:"paperPath"`
+	CardPath    string        `json:"cardPath,omitempty"`
+	Thumb       string        `json:"thumb,omitempty"` // thumbnail URL (paper figures)
+	Gist        []gistPoint   `json:"gist,omitempty"`
+	Sections    []readSection `json:"sections,omitempty"`
+	Figures     int           `json:"figures"`
+	Words       int           `json:"words"`
+	Minutes     int           `json:"minutes"`
+	Progress    *readProgress `json:"progress,omitempty"`
+	Status      string        `json:"status"`          // unread | reading | done
+	Order       int           `json:"order,omitempty"` // 1-based position in the reading list, 0 = not listed
+	Mtime       int64         `json:"mtime"`
 }
 
 // --- parsing ---
@@ -127,6 +144,141 @@ func orgKeywords(text string) map[string]string {
 func plainOrg(s string) string {
 	s = reOrgLink.ReplaceAllString(s, "$1")
 	return strings.TrimSpace(reBareLink.ReplaceAllString(s, "$1"))
+}
+
+// shortenAuthors trims a long author list for a card: up to three names are
+// kept, more become "First … Last" (first and senior author). A list that
+// already carries an ellipsis ("Aygün, Belyaeva, …, Brenner") is always
+// first … last. Empty input gives "". The full list is kept separately.
+func shortenAuthors(raw string) string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return ""
+	}
+	var names []string
+	ellipsis := false
+	for _, part := range strings.Split(raw, ",") {
+		p := strings.TrimSpace(part)
+		if p == "" {
+			continue
+		}
+		lp := strings.ToLower(p)
+		if strings.Contains(p, "…") || strings.Contains(p, "...") ||
+			lp == "et al." || lp == "et al" || lp == "etc." {
+			ellipsis = true
+			continue
+		}
+		names = append(names, strings.TrimSpace(strings.Trim(p, "…")))
+	}
+	names = filterEmpty(names)
+	switch {
+	case len(names) == 0:
+		return raw
+	case len(names) == 1:
+		return names[0]
+	case ellipsis || len(names) > 3:
+		return names[0] + " … " + names[len(names)-1]
+	default:
+		return strings.Join(names, ", ")
+	}
+}
+
+func filterEmpty(in []string) []string {
+	out := in[:0]
+	for _, s := range in {
+		if s != "" {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+var (
+	reGistQuestion = regexp.MustCompile(`(?i)^(?:the\s+)?(?:question|problem|ask)\s*:\s*`)
+	reGistDid      = regexp.MustCompile(`(?i)^(?:what\s+(?:they|the\s+authors|it)\s+(?:did|do|built|made|found|showed|did\s+about\s+it)|how\s+they\s+did\s+it|what\s+it\s+is|approach|method)\s*:\s*`)
+	reGistHeadline = regexp.MustCompile(`(?i)^(?:the\s+)?(?:headline|bottom\s+line|takeaway|answer|verdict)\s*:\s*`)
+)
+
+// gistSymbol maps a Gist bullet's prefix to its symbol label: "?" the
+// question/problem, "→" what they did/built, "★" the headline. Unprefixed
+// bullets keep a plain dot. The prefix is stripped here, not in the files.
+func gistSymbol(text string) (label, rest string) {
+	t := strings.TrimSpace(text)
+	for _, m := range []struct {
+		re *regexp.Regexp
+		s  string
+	}{{reGistQuestion, "?"}, {reGistDid, "→"}, {reGistHeadline, "★"}} {
+		if loc := m.re.FindStringIndex(t); loc != nil {
+			return m.s, strings.TrimSpace(t[loc[1]:])
+		}
+	}
+	return "•", t
+}
+
+func toGistPoints(raw []string) []gistPoint {
+	out := make([]gistPoint, 0, len(raw))
+	for _, g := range raw {
+		l, t := gistSymbol(g)
+		out = append(out, gistPoint{Label: l, Text: t})
+	}
+	return out
+}
+
+// cardSections pulls the card's "Read first", "Questions…" and
+// "For EMBERS" top-level list sections for the expanded card.
+func cardSections(text string) []readSection {
+	want := func(h string) (string, bool) {
+		l := strings.ToLower(strings.TrimSpace(h))
+		switch {
+		case strings.HasPrefix(l, "read first"):
+			return "Read first", true
+		case strings.HasPrefix(l, "question"):
+			return "Questions", true
+		case strings.HasPrefix(l, "for embers"):
+			return "For EMBERS", true
+		}
+		return "", false
+	}
+	var out []readSection
+	var cur *readSection
+	var item string
+	flushItem := func() {
+		if cur != nil && item != "" {
+			cur.Items = append(cur.Items, plainOrg(item))
+			item = ""
+		}
+	}
+	flushSection := func() {
+		flushItem()
+		if cur != nil && len(cur.Items) > 0 {
+			out = append(out, *cur)
+		}
+		cur = nil
+	}
+	for _, line := range strings.Split(text, "\n") {
+		if strings.HasPrefix(line, "*") && strings.HasPrefix(strings.TrimLeft(line, "*"), " ") {
+			flushSection()
+			title, ok := want(strings.TrimSpace(strings.TrimLeft(line, "*")))
+			if ok {
+				cur = &readSection{Title: title}
+			}
+			continue
+		}
+		if cur == nil {
+			continue
+		}
+		switch {
+		case strings.HasPrefix(line, "- ") || strings.HasPrefix(line, "+ "):
+			flushItem()
+			item = strings.TrimSpace(line[2:])
+		case item != "" && (strings.HasPrefix(line, "  ") || strings.HasPrefix(line, "\t")) && strings.TrimSpace(line) != "":
+			item += " " + strings.TrimSpace(line)
+		case strings.TrimSpace(line) == "":
+			flushItem()
+		}
+	}
+	flushSection()
+	return out
 }
 
 // cardGist returns the first n top-level bullets under "* Gist".
@@ -237,26 +389,34 @@ func parsePaper(dir string) (readItem, bool) {
 	}
 	text := string(data)
 	kw := orgKeywords(text)
+	rawAuthors := strings.TrimSpace(kw["author"])
+	year := reYear.FindString(rawAuthors)
+	if year == "" {
+		year = reYear.FindString(filepath.Base(dir))
+	}
+	// "Aygün, …, Brenner (2025; v3 May 2026)": the year lives in the chip.
+	if i := strings.Index(rawAuthors, " ("); i > 0 {
+		rawAuthors = rawAuthors[:i]
+	}
 	it := readItem{Key: filepath.Base(dir), Kind: "paper", PaperPath: paper,
-		Title: plainOrg(kw["title"]), Authors: kw["author"], Source: kw["source"]}
+		Title: plainOrg(kw["title"]), AuthorsFull: strings.TrimSpace(rawAuthors), Year: year, Source: kw["source"]}
+	it.Authors = shortenAuthors(it.AuthorsFull)
 	if it.Title == "" {
 		it.Title = it.Key
 	}
-	if y := reYear.FindString(it.Authors); y != "" {
-		it.Year = y
-	} else if y := reYear.FindString(it.Key); y != "" {
-		it.Year = y
-	}
-	// "Aygün, …, Brenner (2025; v3 May 2026)": the year lives in the chip.
-	if i := strings.Index(it.Authors, " ("); i > 0 {
-		it.Authors = it.Authors[:i]
+	if it.Year == "" {
+		if fi, err := os.Stat(paper); err == nil {
+			it.Year = fi.ModTime().Format("2006")
+		}
 	}
 	it.Figures = len(reImgLink.FindAllString(text, -1))
 	it.Words = countWords(text)
 	it.Minutes = (it.Words + 229) / 230
+	it.Thumb = thumbURL(paper, text)
 	if cd, err := os.ReadFile(card); err == nil {
 		it.CardPath = card
-		it.Gist = cardGist(string(cd), 3)
+		it.Gist = toGistPoints(cardGist(string(cd), 3))
+		it.Sections = cardSections(string(cd))
 	}
 	if fi, err := os.Stat(paper); err == nil {
 		it.Mtime = fi.ModTime().Unix()
@@ -281,12 +441,21 @@ func parseArticle(p string) (readItem, bool) {
 	}
 	text := string(data)
 	kw := orgKeywords(text)
+	rawAuthors := strings.TrimSpace(kw["author"])
+	if i := strings.Index(rawAuthors, " ("); i > 0 {
+		rawAuthors = rawAuthors[:i]
+	}
 	it := readItem{Key: strings.TrimSuffix(filepath.Base(p), ".org"), Kind: "article", PaperPath: p,
-		Title: plainOrg(kw["title"]), Authors: kw["author"], Source: kw["source"]}
+		Title: plainOrg(kw["title"]), AuthorsFull: rawAuthors, Source: kw["source"]}
+	it.Authors = shortenAuthors(rawAuthors)
 	if it.Title == "" {
 		it.Title = it.Key
 	}
 	if y := reYear.FindString(kw["date"]); y != "" {
+		it.Year = y
+	} else if y := reYear.FindString(kw["author"]); y != "" {
+		it.Year = y
+	} else if y := reYear.FindString(it.Key); y != "" {
 		it.Year = y
 	}
 	it.Figures = len(reImgLink.FindAllString(text, -1))
@@ -294,6 +463,9 @@ func parseArticle(p string) (readItem, bool) {
 	it.Minutes = (it.Words + 229) / 230
 	if fi, err := os.Stat(p); err == nil {
 		it.Mtime = fi.ModTime().Unix()
+		if it.Year == "" {
+			it.Year = fi.ModTime().Format("2006")
+		}
 	}
 	readCache.Lock()
 	readCache.m[p] = readCacheEntry{stamp, it}

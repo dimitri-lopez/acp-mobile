@@ -263,6 +263,7 @@ func main() {
 	mux.HandleFunc("/api/read", handleRead)
 	mux.HandleFunc("/api/read/position", handleReadPosition)
 	mux.HandleFunc("/api/read/mark", handleReadMark)
+	mux.HandleFunc("/api/read/thumb", handleReadThumb)
 	mux.HandleFunc("/api/history", handleHistory)
 	mux.HandleFunc("/api/history/preview", handleHistoryPreview)
 	mux.HandleFunc("/api/resume", handleResume)
@@ -396,6 +397,10 @@ func main() {
 			time.Sleep(50 * time.Second)
 		}
 	}()
+
+	// Keep the Reports list warm too: the walk over the report roots takes
+	// ~1 s cold, so /api/reports serves the last scan from memory.
+	startReportsCache()
 
 	// Listen on localhost
 	go func() {
