@@ -524,7 +524,7 @@
       theme: document.documentElement.dataset.theme || 'hermes',
       viewportW: innerWidth, viewportH: innerHeight, dpr: Math.round((window.devicePixelRatio || 1) * 1000) / 1000,
       url: location.pathname + location.search + (Object.keys(clean).length ? ' ' + JSON.stringify(clean) : ''),
-      app: 'acp-mobile web · ' + shell + (window.ACP_BUILD ? ' · ' + window.ACP_BUILD : ''),
+      app: 'acp-mobile web · ' + shell + (window.ACP_BUILD ? ' · ' + window.ACP_BUILD : '') + (window.ACP_EDITOR_V ? ' · editor ' + window.ACP_EDITOR_V : ''),
     };
   }
 

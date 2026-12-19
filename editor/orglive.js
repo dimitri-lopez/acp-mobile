@@ -21,8 +21,8 @@ import { foldService, codeFolding, foldEffect, unfoldEffect, foldedRanges, folda
 
 // ------------------------------------------------------------------ model
 
-export const K = { TEXT: 0, HEAD: 1, BEGIN: 2, BODY: 3, END: 4, KEY: 5, TABLE: 6, DRAWER: 7, COMMENT: 8, MATH: 9, TITLE: 10, HR: 11, QUOTE: 12 };
-const KIND_CLASS = ['', 'cm-o-h', 'cm-o-blk cm-o-blk-begin', 'cm-o-blk', 'cm-o-blk cm-o-blk-end', 'cm-o-key', 'cm-o-table', 'cm-o-drawer', 'cm-o-comment', 'cm-o-mathsrc', 'cm-o-title', 'cm-o-hr', 'cm-o-quote'];
+export const K = { TEXT: 0, HEAD: 1, BEGIN: 2, BODY: 3, END: 4, KEY: 5, TABLE: 6, DRAWER: 7, COMMENT: 8, MATH: 9, TITLE: 10, HR: 11, QUOTE: 12, DATE: 13, FILETAGS: 14 };
+const KIND_CLASS = ['', 'cm-o-h', 'cm-o-blk cm-o-blk-begin', 'cm-o-blk', 'cm-o-blk cm-o-blk-end', 'cm-o-key', 'cm-o-table', 'cm-o-drawer', 'cm-o-comment', 'cm-o-mathsrc', 'cm-o-title', 'cm-o-hr', 'cm-o-quote', 'cm-o-date-line', 'cm-o-key'];
 
 // Options shared by the plugin and widgets: { md, resolveImage(target) → url|null }.
 export const liveOptions = Facet.define({ combine: v => v[0] || {} });
@@ -65,6 +65,7 @@ function scan(doc, md) {
   const n = doc.lines;
   const kind = new Uint8Array(n + 2), depth = new Uint8Array(n + 2), level = new Uint8Array(n + 2), extra = new Uint8Array(n + 2);
   const math = [];
+  let filetags = null, dateLine = 0;
   const L = new Array(n + 1);
   let i = 1;
   for (const t of doc.iterLines()) L[i++] = t;
@@ -113,6 +114,13 @@ function scan(doc, md) {
       kind[i] = K.KEY; continue;
     }
     if (/^\s*#\+title:/i.test(t)) { kind[i] = K.TITLE; continue; }
+    if (/^\s*#\+date:/i.test(t)) { kind[i] = K.DATE; if (!dateLine) dateLine = i; continue; }
+    if (/^\s*#\+filetags:/i.test(t)) {
+      kind[i] = K.FILETAGS;
+      const tags = t.replace(/^\s*#\+filetags:\s*/i, '').trim().split(/[:\s]+/).filter(Boolean);
+      if (tags.length) filetags = (filetags || []).concat(tags);
+      continue;
+    }
     if (/^\s*#\+\S*:/.test(t) || /^\s*#\+\w+\s*$/.test(t)) { kind[i] = K.KEY; continue; }
     if (/^\s*#(\s|$)/.test(t)) { kind[i] = K.COMMENT; continue; }
     if (/^\s*:[\w-]+:\s*$/.test(t) && !/^\s*:END:\s*$/i.test(t)) {
@@ -133,13 +141,28 @@ function scan(doc, md) {
     kind[i] = K.TEXT;
   }
   const kw = md ? null : todoKeywords(L, n);
-  return { md, n, kind, depth, level, extra, math, headRe: kw ? kw.re : null, done: kw ? kw.done : null };
+  return { md, n, kind, depth, level, extra, math, headRe: kw ? kw.re : null, done: kw ? kw.done : null, filetags, dateLine };
+}
+
+function reportError(e) {
+  try { window.dispatchEvent(new CustomEvent('acp-editor-error', { detail: (e && e.message) || String(e) })); } catch (_) { }
+}
+
+// A scan failure must not take the editor down: report it once and fall
+// back to plain lines (the app shows a notice; the text stays editable).
+function safeScan(doc, md) {
+  try { return scan(doc, md); } catch (e) {
+    reportError(e);
+    const n = doc.lines;
+    return { md, n, kind: new Uint8Array(n + 2), depth: new Uint8Array(n + 2), level: new Uint8Array(n + 2), extra: new Uint8Array(n + 2),
+      math: [], headRe: md ? null : ORG_HEAD, done: md ? null : new Set(DONE_KW), filetags: null, dateLine: 0 };
+  }
 }
 
 export function makeInfoField(md) {
   return StateField.define({
-    create: s => scan(s.doc, md),
-    update: (v, tr) => tr.docChanged ? scan(tr.state.doc, md) : v,
+    create: s => safeScan(s.doc, md),
+    update: (v, tr) => tr.docChanged ? safeScan(tr.state.doc, md) : v,
   });
 }
 // The info field is created per editor (md or org); widgets and helpers find
@@ -250,6 +273,36 @@ class TagsWidget extends WidgetType {
     return el;
   }
   ignoreEvent() { return false; }
+}
+
+class FileTagsWidget extends WidgetType {
+  constructor(tags) { super(); this.tags = tags; }
+  eq(o) { return o.tags === this.tags; }
+  toDOM() {
+    const el = document.createElement('span');
+    el.className = 'cm-o-ftags';
+    for (const t of this.tags.split(':')) { const s = document.createElement('span'); s.textContent = t; el.appendChild(s); }
+    return el;
+  }
+  ignoreEvent() { return false; }
+}
+
+class AboutWidget extends WidgetType {
+  eq() { return true; }
+  toDOM(view) {
+    const el = document.createElement('button');
+    el.type = 'button';
+    el.className = 'cm-o-about';
+    el.textContent = 'ⓘ';
+    el.setAttribute('aria-label', 'About this file');
+    el.addEventListener('mousedown', e => {
+      e.preventDefault(); e.stopPropagation();
+      const cb = view.state.facet(liveOptions).onAbout;
+      if (cb) cb();
+    });
+    return el;
+  }
+  ignoreEvent() { return true; }
 }
 
 class LabelWidget extends WidgetType {
@@ -542,6 +595,14 @@ function decorateLine(line, inf, raw, out, opts) {
   }
   if ((k === K.QUOTE && inf.extra[n]) || ((k === K.BEGIN || k === K.END) && inf.extra[n])) cls += ' cm-o-qblk';
   if (raw) cls += ' cm-o-raw';
+  // Metadata keyword lines (#+startup:, #+source:, #+filetags:, #+provenance: …)
+  // are hidden unless the caret is on them; #+title: and #+date: stay.
+  const hideMeta = !md && (k === K.KEY || k === K.FILETAGS) && !/^\s*#\+begin_/i.test(text);
+  if (hideMeta && !raw) {
+    out.push(lineDeco('cm-o-hidden', 0, 0).range(from));
+    if (line.to > from) out.push(hide.range(from, line.to));
+    return;
+  }
   // List items get a hanging indent so wrapped lines align with the text.
   let li = 0;
   if (k === K.TEXT) {
@@ -591,6 +652,18 @@ function decorateLine(line, inf, raw, out, opts) {
       const m = /^\s*#\+title:\s*/i.exec(text);
       out.push(hide.range(from, from + m[0].length));
       inline(text.slice(m[0].length), from + m[0].length, out, opts);
+      if (!md) {
+        if (!inf.dateLine && inf.filetags && inf.filetags.length) out.push(Decoration.widget({ widget: new FileTagsWidget(inf.filetags.join(':')) }).range(line.to));
+        out.push(Decoration.widget({ widget: new AboutWidget(), side: 1 }).range(line.to));
+      }
+      return;
+    }
+    case K.DATE: {
+      const m = /^\s*#\+date:\s*/i.exec(text);
+      const a = m ? m[0].length : 0;
+      if (a) out.push(hide.range(from, from + a));
+      inline(text.slice(a), from + a, out, opts);
+      if (inf.filetags && inf.filetags.length) out.push(Decoration.widget({ widget: new FileTagsWidget(inf.filetags.join(':')), side: 1 }).range(line.to));
       return;
     }
     case K.BEGIN: {
@@ -623,8 +696,22 @@ function decorateLine(line, inf, raw, out, opts) {
           if (/[xX]/.test(lm[4][1]) && line.to > ca + 3) out.push(mark('cm-o-checked').range(ca + 3, line.to));
         }
         if (!md) {
+          // Description list: term in bold, "::" shown as a muted colon,
+          // the value after it rendered normally.
           const dm = /^(.*?\S)\s+::(\s|$)/.exec(text.slice(at));
-          if (dm) out.push(mark('cm-o-dt').range(from + at, from + at + dm[1].length));
+          if (dm) {
+            const tStart = from + at, tEnd = tStart + dm[1].length;
+            out.push(mark('cm-o-dt').range(tStart, tEnd));
+            const sep = /^(\s+)::(\s+|$)/.exec(text.slice(at + dm[1].length));
+            if (sep) {
+              const cs = from + at + dm[1].length + sep[1].length;
+              if (cs > tEnd) out.push(hide.range(tEnd, cs));
+              out.push(Decoration.replace({ widget: new LabelWidget(':', 'cm-o-dsep') }).range(cs, cs + 2));
+              at = at + dm[1].length + sep[0].length;
+            }
+            inline(text.slice(at), from + at, out, opts);
+            return;
+          }
         }
       }
       if (!md) {
@@ -649,7 +736,7 @@ function buildDecorations(view) {
     let line = st.doc.lineAt(from);
     for (;;) {
       if (line.number > last) {
-        try { decorateLine(line, inf, isRaw(raw, line.number), out, opts); } catch (e) { /* a bad line must not blank the view */ }
+        try { decorateLine(line, inf, isRaw(raw, line.number), out, opts); } catch (e) { reportError(e); /* a bad line must not blank the view */ }
         last = line.number;
       }
       if (line.to >= to || line.number >= st.doc.lines) break;
@@ -659,13 +746,17 @@ function buildDecorations(view) {
   return Decoration.set(out, true);
 }
 
+function safeBuild(view) {
+  try { return buildDecorations(view); } catch (e) { reportError(e); return Decoration.none; }
+}
+
 const livePlugin = ViewPlugin.fromClass(class {
-  constructor(view) { this.decorations = buildDecorations(view); }
+  constructor(view) { this.decorations = safeBuild(view); }
   update(u) {
     if (u.docChanged || u.viewportChanged || u.state.field(rawField) !== u.startState.field(rawField) ||
         u.transactions.some(tr => tr.effects.some(e => e.is(forceRender) || e.is(foldEffect) || e.is(unfoldEffect))) ||
         u.state.facet(liveOptions) !== u.startState.facet(liveOptions)) {
-      this.decorations = buildDecorations(u.view);
+      this.decorations = safeBuild(u.view);
     }
   }
 }, { decorations: v => v.decorations });
@@ -773,12 +864,12 @@ function linkHandler(onLink) {
 
 // --------------------------------------------------------------- export
 
-export function orgLive({ md, resolveImage, onLink }) {
+export function orgLive({ md, resolveImage, onLink, onAbout }) {
   const infoField = makeInfoField(!!md);
   return [
     infoField,
     infoFacet.of(infoField),
-    liveOptions.of({ md: !!md, resolveImage }),
+    liveOptions.of({ md: !!md, resolveImage, onAbout }),
     focusField,
     EditorView.focusChangeEffect.of((_s, focusing) => setFocus.of(focusing)),
     rawField,

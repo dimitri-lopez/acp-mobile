@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -193,6 +194,16 @@ func TestWebRoutes(t *testing.T) {
 	m := regexp.MustCompile(`'nonce-([^']+)'`).FindStringSubmatch(csp)
 	if m == nil || !strings.Contains(buf.String(), `nonce="`+m[1]+`"`) || strings.Contains(buf.String(), "__CSP_NONCE__") {
 		t.Errorf("nonce not applied; csp=%q", csp)
+	}
+	// The editor bundle URL is stamped with a content hash: the page carries
+	// the version and app.js appends it as ?v=… when loading the bundle.
+	ev := editorVersion()
+	if ev == "" || ev == "none" || strings.Contains(buf.String(), "__EDITOR_VERSION__") || !strings.Contains(buf.String(), `window.ACP_EDITOR_V = "`+ev+`"`) {
+		t.Errorf("editor version %q not stamped into index", ev)
+	}
+	appJS, _ := fs.ReadFile(webFS, "app.js")
+	if !strings.Contains(string(appJS), "'?v='") {
+		t.Error("app.js does not stamp the editor bundle URL with ?v=")
 	}
 
 	for path, ctype := range map[string]string{

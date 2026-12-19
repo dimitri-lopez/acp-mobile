@@ -94,13 +94,11 @@
   <section id="chat" class="view" aria-label="Chat">
     <header class="bar">
       <button class="icon-btn" id="chat-back" aria-label="All sessions"><svg><use href="#i-back"/></svg></button>
-      <span class="blob" id="chat-blob" aria-hidden="true">• •</span>
       <div class="bar-title" id="chat-title-wrap">
         <h1 id="chat-title">Session</h1>
-        <div class="bar-sub"><span class="conn-dot" id="conn-dot"></span><button type="button" class="uchip" id="chat-usage" aria-label="Session usage" hidden></button><span id="chat-sub"></span></div>
       </div>
+      <button type="button" class="uchip" id="chat-usage" aria-label="Session usage" hidden></button>
       <button class="icon-btn badge-btn" id="chat-waiting" aria-label="Waiting on you" hidden><svg><use href="#i-bell"/></svg><span class="badge" id="chat-waiting-n">0</span></button>
-      <button class="icon-btn" id="chat-capture" aria-label="Quick capture"><svg><use href="#i-capture"/></svg></button>
       <button class="icon-btn" id="chat-menu" aria-label="Session menu"><svg><use href="#i-more"/></svg></button>
     </header>
     <div class="progress" id="chat-progress"></div>
@@ -117,14 +115,10 @@
       <button class="icon-btn small" id="quote-clear" aria-label="Remove quote"><svg><use href="#i-x"/></svg></button>
     </div>
     <form id="composer" class="composer" autocomplete="off">
+      <button type="button" class="icon-btn" id="pad-toggle" aria-label="Quick replies"><svg><use href="#i-plus"/></svg></button>
       <textarea id="prompt" rows="1" placeholder="Message" enterkeyhint="enter" autocapitalize="sentences" spellcheck="true"></textarea>
-      <div class="composer-row">
-        <button type="button" class="icon-btn" id="pad-toggle" aria-label="Quick replies"><svg><use href="#i-plus"/></svg></button>
-        <button type="button" class="model-chip" id="model-chip" aria-label="Model and mode" hidden><i>✷</i><span id="model-name"></span></button>
-        <span class="spacer"></span>
-        <button type="button" class="send-btn stop" id="stop-btn" aria-label="Stop" hidden><svg><use href="#i-stop"/></svg></button>
-        <button type="submit" class="send-btn" id="send-btn" aria-label="Send" disabled><svg><use href="#i-send"/></svg></button>
-      </div>
+      <button type="button" class="send-btn stop" id="stop-btn" aria-label="Stop" hidden><svg><use href="#i-stop"/></svg></button>
+      <button type="submit" class="send-btn" id="send-btn" aria-label="Send" disabled><svg><use href="#i-send"/></svg></button>
     </form>
   </section>
 
@@ -153,10 +147,8 @@
   <section id="doc" class="view" aria-label="Document">
     <header class="bar">
       <button class="icon-btn" id="doc-back" aria-label="Back"><svg><use href="#i-back"/></svg></button>
-      <div class="bar-title"><h1 id="doc-title">Document</h1><div class="bar-sub" id="doc-sub"></div></div>
-      <button class="icon-btn" id="doc-edit" aria-label="Edit"><svg><use href="#i-edit"/></svg></button>
-      <button class="icon-btn" id="doc-toc" aria-label="Contents"><svg><use href="#i-toc"/></svg></button>
-      <button class="icon-btn" id="doc-capture" aria-label="Quick capture"><svg><use href="#i-capture"/></svg></button>
+      <div class="bar-title"><h1 id="doc-title">Document</h1></div>
+      <button class="icon-btn" id="doc-more" aria-label="Document menu"><svg><use href="#i-more"/></svg></button>
     </header>
     <main id="doc-scroll" class="scroll"><article id="doc-body" class="md org"></article></main>
   </section>
@@ -165,14 +157,13 @@
   <section id="edit" class="view" aria-label="Editor">
     <header class="bar">
       <button class="icon-btn" id="edit-back" aria-label="Back"><svg><use href="#i-back"/></svg></button>
-      <div class="bar-title"><h1 id="edit-title">File</h1><div class="bar-sub" id="edit-sub"></div></div>
+      <div class="bar-title"><h1 id="edit-title">File</h1></div>
       <button class="rd-flip" id="edit-flip" hidden>Card</button>
-      <button class="icon-btn" id="edit-pen" aria-label="Edit" hidden><svg><use href="#i-edit"/></svg></button>
-      <button class="icon-btn" id="edit-toc" aria-label="Contents"><svg><use href="#i-toc"/></svg></button>
-      <button class="icon-btn" id="edit-more" aria-label="More"><svg><use href="#i-more"/></svg></button>
-      <button class="save-btn" id="edit-save" disabled>Save</button>
+      <button class="icon-btn" id="edit-more" aria-label="Document menu"><svg><use href="#i-more"/></svg></button>
+      <button class="save-btn" id="edit-save" hidden>Save</button>
     </header>
     <main id="edit-host" class="editor-host"></main>
+    <div id="edit-notice" class="edit-notice" hidden></div>
     <div id="rd-resume" class="rd-resume" hidden><span id="rd-resume-t"></span><button type="button" id="rd-resume-over">Start over</button></div>
   </section>
 </div>
@@ -315,6 +306,13 @@
   <div class="sheet-actions"><button class="btn ghost" id="su-pools">All pools</button><button class="btn" data-close>Done</button></div>
 </section>
 
+<!-- Org view: about this file (keyword lines, provenance, source, path) -->
+<section class="sheet tall" id="sheet-about" aria-label="About this file" role="dialog">
+  <div class="grip"></div>
+  <div class="sheet-head"><h2 id="about-title">About this file</h2><span class="sheet-hint" id="about-kind"></span></div>
+  <div id="about-body" class="about-body scroll"></div>
+</section>
+
 <!-- Mark up: send sheet (see markup.js / "markup" in app.css) -->
 <section class="sheet tall" id="sheet-markup" aria-label="Send markup" role="dialog">
   <div class="grip"></div>
@@ -345,6 +343,7 @@
 <script nonce="__CSP_NONCE__" src="static/vendor/katex/katex.min.js"></script>
 <script nonce="__CSP_NONCE__" src="static/md.js"></script>
 <script nonce="__CSP_NONCE__" src="static/gestures.js"></script>
+<script nonce="__CSP_NONCE__">window.ACP_EDITOR_V = "__EDITOR_VERSION__";</script>
 <script nonce="__CSP_NONCE__" src="static/app.js"></script>
 <script nonce="__CSP_NONCE__" src="static/markup.js"></script>
 </body>
