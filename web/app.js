@@ -178,6 +178,9 @@
   const GLYPH_ICON = { '✎': 'edit', '✐': 'edit', '⧉': 'copy', '❏': 'copy', '↗': 'ext', '✕': 'x', 'ⓘ': 'info', '✓': 'check',
     '↻': 'refresh', '↺': 'refresh', '⚑': 'flag', '⌕': 'search', '☰': 'list', '▤': 'file', '›': 'right', '▸': 'right', '▾': 'down',
     '+': 'plus', '●': 'dot', '○': 'ring', '$': 'term', '⇄': 'move', '⇣': 'fetch', '∴': 'think', '⌫': 'x', '◇': 'refresh', '•': 'dot' };
+  const STATUS_ACK = /^\s*(⏩|⏸️?|⏹️?|⏳|⚠️?|✅|❌|📥|🔁|ℹ️?)\uFE0F?\s*/u;
+  const STATUS_ICON = { '⏩': 'right', '⏸': 'ring', '⏸️': 'ring', '⏹': 'x', '⏹️': 'x', '⏳': 'think', '⚠': 'flag', '⚠️': 'flag',
+    '✅': 'check', '❌': 'x', '📥': 'fetch', '🔁': 'refresh', 'ℹ': 'info', 'ℹ️': 'info' };
   function svgIcon(name, cls) {
     const p = ICON_PATHS[name];
     return p ? '<svg class="li' + (cls ? ' ' + cls : '') + '" viewBox="0 0 24 24" aria-hidden="true">' + p + '</svg>' : '';
@@ -871,6 +874,14 @@
       case 'agent_message_chunk': {
         const t = textOf(u);
         chat.curThought = null;
+        // Hermes status acks ("⏩ Steer queued for the active turn: …") are
+        // sent as agent text; show them as one quiet line, not a reply.
+        const sm = !chat.cur && STATUS_ACK.exec(t);
+        if (sm) {
+          addItem({ kind: 'note', icon: STATUS_ICON[sm[1]] || 'info', text: t.slice(sm[0].length).trim() });
+          if (live) setBusy(true); else chat.busy = true;
+          break;
+        }
         if (!chat.cur) chat.cur = addItem({ kind: 'agent', text: '' });
         chat.cur.text += t;
         markDirty(chat.cur);
@@ -1341,6 +1352,10 @@
       case 'user':
         d = el('div', 'item msg-user quotable', '<div><div class="bubble"></div><div class="meta"></div></div><span class="swipe-reply"><svg><use href="#i-reply"/></svg></span>');
         break;
+      case 'note':
+        d = el('div', 'item note', svgIcon(it.icon || 'info') + '<span class="note-t"></span>');
+        d.querySelector('.note-t').textContent = (it.text || '').replace(/^Steer queued for the active turn:\s*/i, 'Steered: ');
+        break;
       case 'agent':
         d = el('div', 'item msg-agent quotable', '<div class="md"></div>' +
           '<div class="msg-acts"><button type="button" class="act-copy" aria-label="Copy"><svg><use href="#i-copy"/></svg></button>' +
@@ -1695,7 +1710,7 @@
   function quoteFromItem(it) {
     const sel = String(window.getSelection() || '').trim();
     let t = sel && it.el.contains(window.getSelection().anchorNode) ? sel : it.text;
-    t = t.trim();
+    t = t.trim().replace(STATUS_ACK, "");
     if (t.length > 600) t = t.slice(0, 600).replace(/\s+\S*$/, '') + ' …';
     return t;
   }
