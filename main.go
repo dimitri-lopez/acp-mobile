@@ -590,6 +590,11 @@ func probeAll(ctx context.Context) []sessionInfo {
 			select {
 			case <-done:
 				info.LastActivity = sock.mtime
+				// A turn driven from another client (Emacs) leaves no turn
+				// end in the replay; silent this long, it is not working.
+				if info.State == "working" && info.LastActivity > 0 && time.Now().Unix()-info.LastActivity > staleWorkingSecs {
+					info.State = "idle"
+				}
 				results[idx] = result{info: info, ok: true}
 			case <-ctx.Done():
 				// Timed out — return partial info
@@ -711,6 +716,9 @@ func emacsBufferCwd(pid int, bufferName string) string {
 // summarizeReplay derives dashboard facts from a session's replay: names,
 // whether the agent is mid-turn, whether a permission request is waiting
 // on the user, and short previews of the last exchange.
+// staleWorkingSecs: a "working" session silent this long is shown idle.
+const staleWorkingSecs = 10 * 60
+
 func summarizeReplay(info *sessionInfo, lines [][]byte) {
 	busy := false
 	pendingPerm := false

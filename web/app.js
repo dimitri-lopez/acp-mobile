@@ -86,8 +86,44 @@
     applyState(st);
   }
 
+  // The view survives reloads (Android reclaiming the app, updates): the
+  // last state is kept for a few hours and restored at boot.
+  const LAST_KEY = 'acp-ui-last', LAST_TTL = 6 * 3600e3;
+  function rememberState(st) {
+    try {
+      const keep = Object.assign({}, st); delete keep.sheet; delete keep.anchor; delete keep.figure;
+      localStorage.setItem(LAST_KEY, JSON.stringify({ st: keep, t: Date.now(), dash: $('dash-list').scrollTop }));
+    } catch (_) { }
+  }
+  function savedState() {
+    try { const v = JSON.parse(localStorage.getItem(LAST_KEY) || 'null'); return v && Date.now() - v.t < LAST_TTL ? v : null; } catch (_) { return null; }
+  }
+  // The open chat's rendered history, so a reload shows it at once.
+  const CSNAP_KEY = 'acp-chat-snap';
+  function persistChatSnap() {
+    if (state.view !== 'chat' || !chat.pid || chat.replaying || !inner.children.length) return;
+    try {
+      const html = inner.innerHTML;
+      if (html.length > 600e3) return;
+      localStorage.setItem(CSNAP_KEY, JSON.stringify({ pid: chat.pid, html, bottom: atBottom, scroll: thread.scrollTop, t: Date.now() }));
+    } catch (_) { }
+  }
+  function restoreChatSnap(pid) {
+    try {
+      const v = JSON.parse(localStorage.getItem(CSNAP_KEY) || 'null');
+      if (!v || v.pid !== pid || Date.now() - v.t > LAST_TTL || inner.children.length) return false;
+      inner.innerHTML = v.html;
+      if (v.bottom) scrollToBottom(); else thread.scrollTop = v.scroll;
+      chat.snapShown = true;
+      return true;
+    } catch (_) { return false; }
+  }
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') { rememberState(history.state || { view: state.view }); persistChatSnap(); } });
+  window.addEventListener('pagehide', () => { rememberState(history.state || { view: state.view }); persistChatSnap(); });
+
   function applyState(st) {
     st = st || { view: 'dash' };
+    rememberState(st);
     if (state.view === 'edit') rdFlush();
     if (st.view !== 'chat' && chat.pid) disconnectChat();
     if (st.view === 'chat' && st.pid) {
@@ -422,8 +458,7 @@
     r.innerHTML = stateIco + '<div class="body"><div class="t">' + esc(sessionName(s)) + '</div>' +
       (preview ? '<div class="p">' + rowPreview(preview) + '</div>' : '') + '</div>' +
       '<span class="meta">' + (pct != null ? '<span class="ctx lv' + usLevel(pct) + '">' + Math.round(pct) + '%</span>' : '') +
-      (working && since ? '<span class="tm live" data-since="' + since + '">' + clock(Date.now() - since) + '</span>'
-        : s.lastActivity ? '<span class="tm">' + timeAgo(s.lastActivity * 1000) + '</span>' : '') + '</span>';
+      (s.lastActivity ? '<span class="tm">' + timeAgo(s.lastActivity * 1000) + '</span>' : '') + '</span>';
     r.appendChild(moreButton(s));
     r.addEventListener('click', () => navigate({ view: 'chat', pid: s.pid }));
     return r;
@@ -517,11 +552,13 @@
   // when you come back while the socket reconnects and replays; the live
   // render replaces it a moment later (renderAll clears #thread-inner).
   const SNAP_MAX = 8;
+  let lastInputAt = 0; // last touch/scroll anywhere; background work waits for it to settle
   const snaps = new Map();
   // Parked chats: leaving a chat keeps its socket open and its state and
   // rendered thread in memory; updates that arrive meanwhile are buffered.
   // Coming back swaps it all in with no reconnect and no replay.
-  const PARK_MAX = 10;
+  const PARK_MAX = 3;        // live chats kept warm: the swipe neighbours
+  const PREFETCH_MAX_MSGS = 1500; // bigger histories are not preloaded (parsing them janks)
   const parked = new Map();
   function parkChat() {
     if (!chat.pid || chat.replaying || !chat.ws || chat.ws.readyState !== 1) return false;
@@ -597,8 +634,9 @@
   }
   function adopt(pid, ws, msgs, late) {
     if (ws.readyState !== 1) { prefetching.delete(pid); return; }
-    if (pid === chat.pid || parked.has(pid)) { ws.onclose = null; ws.close(); prefetching.delete(pid); return; }
-    if (chat.replaying || sw || ghost) { setTimeout(() => adopt(pid, ws, msgs, late), 250); return; }
+    if (pid === chat.pid || parked.has(pid) || msgs.length > PREFETCH_MAX_MSGS) { ws.onclose = null; ws.close(); prefetching.delete(pid); return; }
+    // Never swap the DOM under a finger: wait until scrolling has settled.
+    if (chat.replaying || sw || ghost || Date.now() - lastInputAt < 1500 || document.visibilityState !== 'visible') { setTimeout(() => adopt(pid, ws, msgs, late), 400); return; }
     flushRender();
     const cur = { state: Object.assign({}, chat), frag: document.createDocumentFragment(), scroll: atBottom ? -1 : thread.scrollTop, docTitle: document.title };
     while (inner.firstChild) cur.frag.appendChild(inner.firstChild);
@@ -637,7 +675,8 @@
       prefetchQueued = false;
       const ord = ordered();
       const i = ord.findIndex(s => s.pid === chat.pid);
-      const pick = i >= 0 ? [ord[(i + 1) % ord.length], ord[(i - 1 + ord.length) % ord.length]].concat(ord) : ord;
+      // Only the swipe neighbours of the open chat; nothing from Home.
+      const pick = i >= 0 ? [ord[(i + 1) % ord.length], ord[(i - 1 + ord.length) % ord.length]] : [];
       const next = pick.find(s => s && s.pid !== chat.pid && !parked.has(s.pid) && !prefetching.has(s.pid) && !s.resuming);
       if (next && parked.size < PARK_MAX) { prefetch(next.pid); setTimeout(prefetchAll, 400); }
     }, 300);
@@ -687,7 +726,7 @@
     updateChatChrome();
     chat.snapShown = false;
     if (unparkChat(pid)) { chat.title = s ? sessionName(s) : chat.title; updateChatChrome(); return; }
-    showSnap(pid);
+    if (!showSnap(pid)) restoreChatSnap(pid);
     connect();
   }
 
@@ -1333,10 +1372,12 @@
       const prevTop = anchor ? anchor.getBoundingClientRect().top : 0;
       if (old) old.remove();
       inner.insertBefore(frag, anchor);
-      if (anchor) thread.scrollTop += anchor.getBoundingClientRect().top - prevTop;
       markHSAll(els);
       groupTools();
-      chat.loadingMore = false;
+      // Chrome's scroll anchoring usually keeps the anchor in place already;
+      // correct only what it missed, once, after all layout changes.
+      if (anchor) { const d = anchor.getBoundingClientRect().top - prevTop; if (Math.abs(d) > 2) thread.scrollTop += d; }
+      setTimeout(() => { chat.loadingMore = false; }, 250);
     });
   }
   // Auto-load when the reader scrolls near the top (only after a real
@@ -1345,6 +1386,7 @@
     if (chat.userScrolled && chat.renderFrom > 0 && !chat.loadingMore && !chat.replaying && thread.scrollTop < 400) loadEarlier();
   }
   for (const ev of ['touchstart', 'wheel']) thread.addEventListener(ev, () => { chat.userScrolled = true; }, { passive: true });
+  for (const ev of ['touchstart', 'touchmove', 'wheel', 'scroll']) document.addEventListener(ev, () => { lastInputAt = Date.now(); }, { passive: true, capture: true });
   thread.addEventListener('scroll', maybeLoadEarlier, { passive: true });
 
   function renderTyping() {
@@ -4307,8 +4349,14 @@
   // Boot
   fitViewport();
   const params = new URLSearchParams(location.search);
+  const last = [...params.keys()].length ? null : savedState();
   history.replaceState({ view: 'dash' }, '');
+  if (last && last.dash) requestAnimationFrame(() => { $('dash-list').scrollTop = last.dash; });
   refreshSessions().then(() => {
+    if (last && last.st && last.st.view !== 'dash') {
+      const st = last.st;
+      if (st.view !== 'chat' || sessions.some(s => s.pid === st.pid)) navigate(st);
+    }
     const pid = +params.get('pid');
     if (pid && sessions.some(s => s.pid === pid)) navigate({ view: 'chat', pid });
     // Deep links: ?doc=<path>[&read=1][&h=<heading>] (from Discord, notes,
