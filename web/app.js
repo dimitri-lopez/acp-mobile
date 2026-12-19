@@ -3346,7 +3346,7 @@
   hh.view = (() => { const v = localStorage.getItem('acp-hh-view'); return v === 'project' || v === 'day' ? v : 'agent'; })();
   hh.all = localStorage.getItem('acp-hh-oneshot') === '1';
   function hhFoldMap() { try { return JSON.parse(localStorage.getItem('acp-hh-fold') || '{}') || {}; } catch (_) { return {}; } }
-  function hhFolded(key) { const m = hhFoldMap(); if (key in m) return !!m[key]; return key.startsWith('d:') && key !== 'd:Today'; }
+  function hhFolded(key) { const m = hhFoldMap(); if (key in m) return !!m[key]; return key.startsWith('d:') && !key.startsWith('d:Today'); }
   function hhToggleFold(key) {
     const m = hhFoldMap();
     m[key] = !hhFolded(key);
@@ -3361,7 +3361,7 @@
     b.addEventListener('click', e => { e.preventDefault(); hhToggleFold(key); });
     return b;
   }
-  function hhDayTree(parent, items) {
+  function hhDayTree(parent, items, scope) {
     const counts = {};
     for (const it of items) { const d = hhDay(it.lastActive); counts[d] = (counts[d] || 0) + 1; }
     let day = '', tree = null;
@@ -3369,7 +3369,7 @@
       const d = hhDay(it.lastActive);
       if (d !== day) {
         day = d;
-        const key = 'd:' + d;
+        const key = 'd:' + d + (scope ? '@' + scope : '');
         const folded = hhFolded(key);
         parent.appendChild(hhFoldBtn(key, esc(d) + (folded ? ' <span class="count">' + counts[d] + '</span>' : ''), 'hh-day'));
         if (folded) { tree = null; continue; }
@@ -3385,7 +3385,7 @@
     const head = hhFoldBtn(key, blobFor(name) + '<span class="name">' + esc(name) + '</span>' +
       '<span class="tag">' + esc(tag) + '</span>', 'agent hh-agent');
     list.appendChild(head);
-    if (!folded) hhDayTree(list, items);
+    if (!folded) hhDayTree(list, items, name);
   }
   function hhProjectGroups(list, items) {
     const groups = new Map();
