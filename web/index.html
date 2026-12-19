@@ -209,6 +209,32 @@
   </div>
 </section>
 
+<section class="sheet" id="sheet-remark" aria-label="Highlight" role="dialog">
+  <div class="grip"></div>
+  <blockquote id="remark-quote" class="remark-quote"></blockquote>
+  <label class="field"><span>Note</span>
+    <textarea id="remark-note" rows="4" placeholder="Your note (saved with org-remark)"></textarea>
+  </label>
+  <div class="sheet-actions">
+    <button class="btn ghost" id="remark-delete">Remove</button>
+    <button class="btn ghost" id="remark-ask">Ask</button>
+    <button class="btn primary" id="remark-save">Save</button>
+  </div>
+</section>
+
+<section class="sheet" id="sheet-ask" aria-label="Ask about this paper" role="dialog">
+  <div class="grip"></div>
+  <div class="sheet-head"><h2>Ask about this paper</h2></div>
+  <div id="ask-ctx" class="ask-ctx"></div>
+  <label class="field"><span>Question</span>
+    <textarea id="ask-q" rows="3" placeholder="What does this mean? How does it relate to…"></textarea>
+  </label>
+  <div class="sheet-actions">
+    <button class="btn ghost" id="ask-new" hidden>New chat</button>
+    <button class="btn primary" id="ask-send">Ask</button>
+  </div>
+</section>
+
 <section class="sheet" id="sheet-waiting" aria-label="Waiting on you" role="dialog">
   <div class="grip"></div>
   <div class="sheet-head"><h2>Waiting on you</h2></div>

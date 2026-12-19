@@ -77,6 +77,7 @@
     for (const v of VIEWS) $(v).classList.toggle('active', v === name);
     if (name === 'edit' || name === 'doc') $(name).classList.remove('bar-hidden');
     state.view = name;
+    if (typeof syncAskFab === "function") { try { syncAskFab(); hideSelBar(); } catch (_) { } }
   }
 
   function navigate(st, replace) {
@@ -2442,6 +2443,163 @@
   }
   function crumbsOnScroll() { if (!crumbRaf) crumbRaf = requestAnimationFrame(updateCrumbs); }
 
+  // ----- highlights (org-remark) and ask-the-paper
+  const remarks = { path: null, list: [], cur: null, sel: null };
+  async function loadRemarks(path) {
+    remarks.path = path; remarks.list = [];
+    if (!/\.org$/i.test(path || '')) return;
+    try {
+      const r = await api('api/remark?path=' + encodeURIComponent(path), undefined, 'GET');
+      if (remarks.path !== path || !edit.cm || !edit.cm.setRemarks) return;
+      remarks.list = r.remarks || [];
+      edit.cm.setRemarks(remarks.list);
+    } catch (_) { /* no highlights is fine */ }
+  }
+  async function remarkOp(body) {
+    const r = await api('api/remark', Object.assign({ path: remarks.path }, body));
+    remarks.list = r.remarks || [];
+    if (edit.cm && edit.cm.setRemarks) edit.cm.setRemarks(remarks.list);
+    return r;
+  }
+  // Selection toolbar: shows while text is selected in the org view.
+  function selBar() {
+    let b = $('sel-bar');
+    if (b) return b;
+    b = el('div', 'sel-bar'); b.id = 'sel-bar';
+    const mk = (label, fn) => { const x = el('button', '', label); x.type = 'button'; x.addEventListener('mousedown', e => e.preventDefault()); x.addEventListener('click', fn); b.appendChild(x); };
+    mk('Highlight', () => addRemark(false));
+    mk('Note', () => addRemark(true));
+    mk('Ask', () => { const s = remarks.sel; hideSelBar(); openAsk(s && s.text); });
+    mk('Copy', () => { const s = remarks.sel; if (s) navigator.clipboard && navigator.clipboard.writeText(s.text).then(() => toast('Copied')); hideSelBar(); });
+    document.body.appendChild(b);
+    return b;
+  }
+  function hideSelBar() { const b = $('sel-bar'); if (b) b.classList.remove('show'); }
+  let selTimer = 0;
+  document.addEventListener('selectionchange', () => {
+    clearTimeout(selTimer);
+    selTimer = setTimeout(() => {
+      if (state.view !== 'edit' || !edit.cm || !edit.cm.domSelection || !/\.org$/i.test(remarks.path || '')) { hideSelBar(); return; }
+      const s = edit.cm.domSelection();
+      if (!s) { hideSelBar(); return; }
+      remarks.sel = s;
+      const b = selBar();
+      b.classList.add('show');
+      const h = b.offsetHeight || 40, w = b.offsetWidth || 260;
+      let top = s.rect.top - h - 12;
+      if (top < 70) top = s.rect.bottom + 14;
+      b.style.top = Math.min(innerHeight - h - 10, top) + 'px';
+      b.style.left = Math.max(8, Math.min(innerWidth - w - 8, (s.rect.left + s.rect.right) / 2 - w / 2)) + 'px';
+    }, 180);
+  });
+  async function addRemark(withNote) {
+    const s = remarks.sel;
+    hideSelBar();
+    if (!s) return;
+    if (edit.dirty) { toast('Save your edits first: highlights use file positions', true); return; }
+    try {
+      const r = await remarkOp({ op: 'add', beg: s.beg, end: s.end });
+      const sel = window.getSelection(); if (sel) sel.removeAllRanges();
+      if (withNote) openRemark(r.id); else toast('Highlighted');
+    } catch (e) { toast('Highlight failed: ' + e.message, true); }
+  }
+  function openRemark(id) {
+    const r = remarks.list.find(x => x.id === id);
+    if (!r) return;
+    remarks.cur = r;
+    $('remark-quote').textContent = r.text;
+    $('remark-note').value = r.note || '';
+    openSheet('sheet-remark');
+  }
+  $('edit-host').addEventListener('acp-remark', e => openRemark(e.detail && e.detail.id));
+  $('remark-save').addEventListener('click', async () => {
+    const r = remarks.cur; if (!r) return;
+    try { await remarkOp({ op: 'note', id: r.id, note: $('remark-note').value }); closeSheet(); toast('Note saved'); }
+    catch (e) { toast('Save failed: ' + e.message, true); }
+  });
+  $('remark-delete').addEventListener('click', async () => {
+    const r = remarks.cur; if (!r) return;
+    try { await remarkOp({ op: 'delete', id: r.id }); closeSheet(); toast('Highlight removed'); }
+    catch (e) { toast('Remove failed: ' + e.message, true); }
+  });
+  $('remark-ask').addEventListener('click', () => { const r = remarks.cur; closeSheet(); setTimeout(() => openAsk(r && r.text, r && r.note), 60); });
+
+  // Ask-the-paper: a floating button on papers/cards opens a sheet; the
+  // question goes to this paper's chat (reused while it lives) or a new
+  // Hermes session started in the paper's folder.
+  function askPaths() {
+    const p = edit.pair && edit.pair.paper ? edit.pair : null;
+    const path = remarks.path || edit.path || '';
+    const dir = path.replace(/\/[^/]*$/, '');
+    return { paper: p ? p.paper : path, card: p ? p.card : null, dir };
+  }
+  function syncAskFab() {
+    let f = $('ask-fab');
+    const show = state.view === 'edit' && edit.reading && /\.org$/i.test(edit.path || '');
+    if (!f && !show) return;
+    if (!f) {
+      f = el('button', 'ask-fab'); f.id = 'ask-fab'; f.type = 'button';
+      f.setAttribute('aria-label', 'Ask about this paper');
+      f.textContent = 'Ask';
+      f.addEventListener('click', () => openAsk());
+      document.body.appendChild(f);
+    }
+    f.classList.toggle('show', !!show);
+  }
+  function askSessionFor(paper) {
+    try { const m = JSON.parse(localStorage.getItem('acp-ask-sessions') || '{}'); const pid = m[paper]; return pid && sessions.find(s => s.pid === pid) ? pid : null; } catch (_) { return null; }
+  }
+  function rememberAsk(paper, pid) {
+    let m = {}; try { m = JSON.parse(localStorage.getItem('acp-ask-sessions') || '{}'); } catch (_) { }
+    m[paper] = pid; localStorage.setItem('acp-ask-sessions', JSON.stringify(m));
+  }
+  const ask = { quote: null, note: null, heading: null };
+  function openAsk(quote, note) {
+    const P = askPaths();
+    const trail = edit.cm && edit.cm.crumbs ? edit.cm.crumbs(edit.cm.topPos()) : [];
+    ask.quote = quote || null; ask.note = note || null; ask.heading = trail.map(t => t.title).join(' › ') || null;
+    const ctx = $('ask-ctx'); ctx.textContent = '';
+    ctx.appendChild(el('div', 'ask-line', shortPath(P.paper) + (ask.heading ? ' · ' + ask.heading : '')));
+    if (ask.quote) ctx.appendChild(el('blockquote', 'remark-quote', ask.quote.length > 400 ? ask.quote.slice(0, 400) + '…' : ask.quote));
+    const live = askSessionFor(P.paper);
+    $('ask-new').hidden = !live;
+    $('ask-send').textContent = live ? 'Ask in paper chat' : 'Ask';
+    $('ask-q').value = '';
+    openSheet('sheet-ask');
+    setTimeout(() => $('ask-q').focus(), 120);
+  }
+  function askPrompt(q) {
+    const P = askPaths();
+    const lines = ['I am reading ' + P.paper + (P.card ? ' (summary card: ' + P.card + ')' : '') + '.'];
+    if (ask.heading) lines.push('I am at: ' + ask.heading + '.');
+    if (ask.quote) lines.push('', 'Passage:', '#+begin_quote', ask.quote, '#+end_quote');
+    if (ask.note) lines.push('', 'My note on it: ' + ask.note);
+    lines.push('', q || 'Explain this.', '', 'Read the paper file as needed; cite section names. Answer briefly unless I ask for depth.');
+    return lines.join('\n');
+  }
+  async function sendAsk(forceNew) {
+    const P = askPaths();
+    const text = askPrompt($('ask-q').value.trim());
+    closeSheet();
+    const live = !forceNew && askSessionFor(P.paper);
+    if (live) { navigate({ view: 'chat', pid: live }); chat.firstMessage = text; if (chat.sessionId && chat.pid === live) { const t = chat.firstMessage; chat.firstMessage = null; sendText(t); } return; }
+    const before = new Set(sessions.map(s => s.pid));
+    try {
+      await api('api/spawn', { cwd: P.dir });
+      toast('Starting a paper chat…');
+      const t0 = Date.now();
+      const poll = async () => {
+        await refreshSessions();
+        const fresh = sessions.find(s => !before.has(s.pid));
+        if (fresh) { rememberAsk(P.paper, fresh.pid); navigate({ view: 'chat', pid: fresh.pid }); chat.firstMessage = text; return; }
+        if (Date.now() - t0 < 40000) setTimeout(poll, 1500); else toast('Agent did not appear yet; check Emacs', true);
+      };
+      setTimeout(poll, 1500);
+    } catch (e) { toast('Start failed: ' + e.message, true); }
+  }
+  $('ask-send').addEventListener('click', () => sendAsk(false));
+  $('ask-new').addEventListener('click', () => sendAsk(true));
+
   // ----- citation card and full-screen figure (events from the org view)
   $('edit-host').addEventListener('acp-cite', e => {
     const items = (e.detail && e.detail.items) || [];
@@ -2682,6 +2840,8 @@
     rdSetMode(st || { read: edit.reading, pair: edit.pair });
     rdOpened(r.path, anchor);
     attachEditAutoHide(cm);
+    loadRemarks(r.path);
+    syncAskFab();
     if (anchor) requestAnimationFrame(() => jumpEdit(anchor));
     let draft = null;
     try { draft = JSON.parse(localStorage.getItem(draftKey(r.path)) || 'null'); } catch (_) { }
@@ -3069,6 +3229,7 @@
     st = st || {};
     edit.reading = !!st.read;
     edit.pair = st.pair || null;
+    try { syncAskFab(); } catch (_) { }
     if (edit.cm) edit.cm.setReadOnly(edit.readOnly || edit.reading);
     syncEditChrome();
     const flip = $('edit-flip');

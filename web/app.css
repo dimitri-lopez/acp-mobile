@@ -1427,3 +1427,18 @@ button.hh-day .hh-chev { margin-left: 0; }
   background: var(--accent-soft); border-radius: var(--radius-chip); color: var(--text);
   font: 400 calc(13.5px * var(--ts))/1.45 var(--font-ui); }
 /* === /pass-home === */
+
+/* === highlights + ask === */
+.orgview .cm-remark { background: color-mix(in srgb, var(--accent) 24%, transparent); border-bottom: 2px solid color-mix(in srgb, var(--accent) 70%, transparent); border-radius: 2px; cursor: pointer; }
+.orgview .cm-remark.has-note { border-bottom-style: dashed; }
+.sel-bar { position: fixed; z-index: 45; display: none; gap: 2px; padding: 4px; border-radius: var(--radius-btn); background: var(--surface); border: 1px solid var(--rim); box-shadow: var(--shadow); }
+.sel-bar.show { display: flex; }
+.sel-bar button { border: 0; background: none; color: var(--text); font: 500 calc(13.5px * var(--ts)) var(--font-ui); padding: 8px 11px; border-radius: var(--radius-chip); }
+.sel-bar button:active { background: var(--press); }
+.remark-quote { margin: 4px 0 10px; padding: 6px 12px; border-left: 3px solid var(--accent); color: var(--text); font: italic 400 calc(14px * var(--ts))/1.5 var(--font-read); max-height: 30vh; overflow-y: auto; }
+.ask-ctx .ask-line { color: var(--muted); font: 500 calc(12px * var(--ts)) var(--font-ui); margin-bottom: 6px; }
+.ask-fab { position: fixed; right: 16px; bottom: calc(20px + var(--sab)); z-index: 18; display: none; height: 44px; padding: 0 18px; border: 0; border-radius: var(--radius-btn);
+  background: var(--accent); color: var(--on-accent, #fff); font: 600 calc(14px * var(--ts)) var(--font-ui); box-shadow: var(--shadow); }
+.ask-fab.show { display: block; }
+#edit.bar-hidden ~ .ask-fab.show { opacity: .55; }
+/* === /highlights + ask === */

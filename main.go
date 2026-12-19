@@ -256,6 +256,7 @@ func main() {
 	mux.HandleFunc("/api/kill", handleKill)
 	mux.HandleFunc("/api/submit", handleSubmit)
 	mux.HandleFunc("/api/rename", handleRename)
+	mux.HandleFunc("/api/remark", handleRemark)
 	mux.HandleFunc("/api/debug/db", handleDBStats)
 	mux.HandleFunc("/api/capture", handleCapture)
 	mux.HandleFunc("/api/reports", handleReports)
