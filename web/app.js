@@ -3011,7 +3011,7 @@
         '</div>' +
         (meta.length ? '<div class="rd-m">' + meta.join('<span class="rd-dot"> · </span>') + '</div>' : '') +
         (it.gist && it.gist.length ? '<ul class="rd-gist">' + it.gist.map(g => {
-          const tx = '<span class="rd-gtx">' + esc(g.text || '') + '</span>';
+          const tx = '<span class="rd-gtx"><span class="rd-gin">' + esc(g.text || '') + '</span></span>';
           return '<li><span class="rd-sym">' + esc(g.label || '•') + '</span>' + tx + '</li>';
         }).join('') + '</ul>' : '') +
         (it.gist && it.gist.length ? '<button type="button" class="rd-more-btn" aria-label="' + (open ? 'Fold card' : 'Expand card') + '">' + (open ? 'Less ▴' : 'More ▾') + '</button>' : '') +
@@ -3075,7 +3075,7 @@
           '<div class="rd-peek-top">' + (it.year ? '<span class="rd-year">' + esc(it.year) + '</span>' : '') + '<div class="rd-peek-t">' + esc(it.title) + '</div></div>' +
           (a ? '<div class="rd-peek-a">' + esc(a) + '</div>' : '') +
           (left ? '<div class="rd-peek-m"><span class="rd-left">' + left + ' min left</span></div>' : '') +
-          (it.gist && it.gist.length ? '<ul class="rd-gist rd-peek-gist">' + it.gist.map(g => '<li><span class="rd-sym">' + esc(g.label || '•') + '</span><span class="rd-gtx">' + esc(g.text || '') + '</span></li>').join('') + '</ul>' : '') +
+          (it.gist && it.gist.length ? '<ul class="rd-gist rd-peek-gist">' + it.gist.map(g => '<li><span class="rd-sym">' + esc(g.label || '•') + '</span><span class="rd-gtx"><span class="rd-gin">' + esc(g.text || '') + '</span></span></li>').join('') + '</ul>' : '') +
           (it.progress && it.status !== 'unread' ? '<div class="rd-prog"><i style="width:' + pct + '%"></i></div>' : '') +
         '</div>' +
         '<div class="rd-peek-acts">' +
