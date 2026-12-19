@@ -50,6 +50,9 @@
   <symbol id="i-markup" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s-6-5.6-6-11a6 6 0 0 1 12 0c0 5.4-6 11-6 11z"/><path d="M10 10h4"/></g></symbol>
   <symbol id="i-book" viewBox="0 0 24 24"><path d="M4 5.5C6.5 4 9.5 4 12 6c2.5-2 5.5-2 8-.5V19c-2.5-1.5-5.5-1.5-8 .5-2.5-2-5.5-2-8-.5z M12 6v13.5" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/></symbol>
   <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></symbol>
+  <symbol id="i-card" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="5" width="16" height="14" rx="2.5"/><path d="M7.5 9.5h9M7.5 13h6"/></g></symbol>
+  <symbol id="i-grid" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/></g></symbol>
+  <symbol id="i-list" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M8 6h12M8 12h12M8 18h12"/><circle cx="4.5" cy="6" r="1" fill="currentColor" stroke="none"/><circle cx="4.5" cy="12" r="1" fill="currentColor" stroke="none"/><circle cx="4.5" cy="18" r="1" fill="currentColor" stroke="none"/></g></symbol>
 </svg>
 
 <div class="bg-art" aria-hidden="true"><div class="art"></div><div class="lines"></div><div class="vignette"></div></div>
@@ -135,7 +138,7 @@
       <div class="bar-title"><h1>Reports</h1><div class="bar-sub" id="reports-sub">.org files, newest first</div></div>
       <button class="icon-btn" id="reports-capture" aria-label="Quick capture"><svg><use href="#i-capture"/></svg></button>
     </header>
-    <div class="filter"><input id="reports-filter" type="search" placeholder="Filter" autocapitalize="off" spellcheck="false"></div>
+    <div class="filter rep-bar"><input id="reports-filter" type="search" placeholder="Filter" autocapitalize="off" spellcheck="false"><button type="button" class="rep-sort" id="reports-sort" aria-label="Sort order"><span id="reports-sort-label">Changed</span></button></div>
     <main id="reports-list" class="scroll"></main>
   </section>
 
@@ -144,6 +147,7 @@
     <header class="bar">
       <button class="icon-btn" id="read-back" aria-label="Back"><svg><use href="#i-back"/></svg></button>
       <div class="bar-title"><h1>Read</h1><div class="bar-sub" id="read-sub">Papers</div></div>
+      <button class="icon-btn" id="read-view" aria-label="Grid view"><svg><use href="#i-grid"/></svg></button>
       <button class="icon-btn" id="read-capture" aria-label="Quick capture"><svg><use href="#i-capture"/></svg></button>
     </header>
     <main id="read-list" class="scroll"></main>

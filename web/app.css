@@ -1102,3 +1102,91 @@ svg { width: 22px; height: 22px; flex: none; }
 #edit.reading .cm-activeLine { background: transparent; }
 #edit.reading .cm-content { cursor: default; }
 /* === /read === */
+
+/* === pass-read === Reports (warm list, sort, project/file rows, square
+   filter) and the Read library (figure thumbs, year, gist symbols, expand,
+   peek sheet, list/grid). Uses only theme tokens. */
+/* Reports */
+.rep-bar { display: flex; align-items: center; gap: 8px; padding: 2px 16px 6px; }
+.rep-bar input { flex: 1; min-width: 0; height: 42px; padding: 0 14px; border-radius: calc(var(--radius-card) * .75); }
+.rep-sort { flex: none; height: 42px; padding: 0 13px; border-radius: calc(var(--radius-card) * .75); border: 1px solid var(--rim); background: var(--glass); color: var(--muted); font: 600 calc(12.5px * var(--ts)) var(--font-ui); cursor: pointer; white-space: nowrap; }
+.rep-sort:active { background: var(--surface-2); }
+#reports-list { padding: 2px 14px calc(24px + var(--sab)); }
+#reports-list .day-h { margin: 12px 4px 6px; }
+.rep { padding: 8px 12px; margin-bottom: 6px; min-height: 0; border-radius: calc(var(--radius-card) * .75); }
+.rep-top { display: flex; align-items: flex-start; gap: 8px; }
+.rep .t { flex: 1; min-width: 0; font: 600 calc(15px * var(--ts))/1.3 var(--font-ui); overflow-wrap: anywhere; }
+.rep-more { flex: none; color: var(--faint); font: 600 calc(15px * var(--ts))/1.1 var(--font-ui); letter-spacing: 1px; padding: 0 1px; }
+.rep .m { display: flex; align-items: baseline; gap: 0; margin-top: 1px; font: 500 calc(12px * var(--ts))/1.3 var(--font-ui); color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rep-proj { flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; color: var(--muted); }
+.rep .m { overflow-wrap: normal; }
+#sheet-menu .row .lbl small { white-space: normal; overflow-wrap: anywhere; }
+
+/* Read library: list card with thumbnail + body */
+#read-list { padding: 0 10px calc(24px + var(--sab)); }
+#read-list .rd-h { margin: 12px 4px 5px; }
+.rd-card { margin: 0 0 7px; padding: 8px 10px 7px; }
+.rd-main { display: flex; align-items: flex-start; gap: 10px; }
+.rd-body { flex: 1; min-width: 0; }
+.rd-thumb { flex: none; width: 76px; aspect-ratio: 4 / 3; border-radius: calc(var(--radius-card) * .55); overflow: hidden; background: var(--surface-2); border: 1px solid var(--rim); }
+.rd-thumb img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: center top; }
+.rd-top { display: flex; align-items: flex-start; gap: 6px; }
+.rd-year { flex: none; padding: 1px 6px; border-radius: var(--radius-chip); border: 1px solid var(--accent-line); background: var(--accent-soft); color: var(--accent); font: 700 calc(12.5px * var(--ts))/1.35 var(--font-ui); font-variant-numeric: tabular-nums; }
+.rd-m .rd-year { margin-right: 1px; }
+.rd-t { font: 600 calc(15px * var(--ts))/1.28 var(--font-ui); }
+.rd-icon { flex: none; width: 26px; height: 26px; margin: -1px -3px 0 0; padding: 0; display: inline-flex; align-items: center; justify-content: center; border: 0; border-radius: var(--radius-chip); background: transparent; color: var(--muted); cursor: pointer; }
+.rd-icon svg { width: 17px; height: 17px; }
+.rd-icon:active { background: var(--surface-2); }
+.rd-m { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 0; margin-top: 1px; font: 400 calc(12px * var(--ts))/1.35 var(--font-ui); color: var(--faint); white-space: normal; overflow: visible; }
+.rd-authors { min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rd-dot { margin: 0 4px; color: var(--faint); }
+.rd-left { color: var(--accent); font-weight: 600; white-space: nowrap; }
+/* Gist: symbol label + hanging text, KaTeX inline, packed at the text edge */
+.rd-gist { list-style: none; margin: 5px 0 0; padding: 0; color: var(--muted); font: 400 calc(13px * var(--ts))/1.4 var(--font-read); }
+.rd-gist li { display: flex; align-items: flex-start; gap: 5px; margin: 0 0 3px; }
+.rd-gist .rd-sym { flex: none; width: 12px; text-align: center; color: var(--accent); font: 700 calc(12.5px * var(--ts))/1.45 var(--font-ui); display: inline; overflow: visible; -webkit-line-clamp: unset; }
+.rd-gist .rd-gtx { flex: 1; min-width: 0; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.rd-card.open .rd-gist .rd-gtx { display: inline; -webkit-line-clamp: unset; overflow: visible; }
+.rd-gist .katex { font-size: 1.04em; }
+.rd-more-btn { display: block; margin: 2px 0 0; padding: 2px 0; border: 0; background: none; color: var(--muted); font: 600 calc(11.5px * var(--ts))/1.2 var(--font-ui); cursor: pointer; }
+.rd-secs { margin-top: 7px; padding-top: 5px; border-top: 1px solid var(--rim); }
+.rd-sec { margin-bottom: 6px; }
+.rd-sec-h { margin: 0 0 2px; font: 600 calc(11px * var(--ts)) var(--font-ui); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.rd-sec ul { margin: 0; padding: 0 0 0 15px; font: 400 calc(13px * var(--ts))/1.45 var(--font-read); color: var(--text); }
+.rd-sec li { margin: 0 0 2px; }
+/* List/grid toggle */
+#read-list.grid { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; align-items: start; }
+#read-list.grid .rd-h { grid-column: 1 / -1; margin: 8px 4px 0; }
+#read-list.grid .rd-card { margin: 0; padding: 7px 8px; }
+#read-list.grid .rd-main { flex-direction: column; gap: 5px; }
+#read-list.grid .rd-thumb { width: 100%; aspect-ratio: 16 / 10; }
+#read-list.grid .rd-body { width: 100%; }
+#read-list.grid .rd-top { flex-wrap: wrap; gap: 0; justify-content: flex-end; }
+#read-list.grid .rd-t { order: 1; flex: 1 1 100%; font-size: calc(13.5px * var(--ts)); }
+#read-list.grid .rd-icon { order: 2; }
+#read-list.grid .rd-icon + .rd-icon { margin-left: 0; }
+#read-list.grid .rd-gist { font-size: calc(12.5px * var(--ts)); }
+#read-list.grid .rd-gist .rd-gtx { -webkit-line-clamp: 3; }
+
+/* Peek sheet: long-press lifts the card, figure + full details, Read · Card · Done */
+body.rd-peek-open { overflow: hidden; }
+.rd-peek { position: fixed; inset: 0; z-index: 70; display: flex; align-items: center; justify-content: center; padding: calc(14px + var(--sat)) 14px calc(14px + var(--sab)); opacity: 0; transition: opacity .18s ease; }
+.rd-peek.show { opacity: 1; }
+.rd-peek-bd { position: absolute; inset: 0; background: var(--scrim); -webkit-backdrop-filter: blur(2px); backdrop-filter: blur(2px); }
+.rd-peek-card { position: relative; display: flex; flex-direction: column; width: min(100%, 420px); max-height: 100%; overflow: hidden; border: 1px solid var(--rim); border-radius: var(--radius-card); background: var(--surface); box-shadow: var(--shadow); color: var(--text); transform: translateY(var(--rd-dy, 0px)) scale(.88); opacity: .6; transition: transform .22s cubic-bezier(.2, .9, .3, 1.15), opacity .18s ease; touch-action: pan-y; }
+.rd-peek.show .rd-peek-card { transform: translateY(var(--rd-dy, 0px)) scale(1); opacity: 1; }
+.rd-peek-card.drag { transition: none; }
+.rd-peek-fig { flex: none; max-height: 30vh; overflow: hidden; display: flex; justify-content: center; background: var(--surface-2); border-bottom: 1px solid var(--rim); }
+.rd-peek-fig img { display: block; max-width: 100%; max-height: 30vh; object-fit: contain; }
+.rd-peek-body { overflow-y: auto; padding: 11px 14px 10px; touch-action: pan-y; overscroll-behavior: contain; }
+.rd-peek-top .rd-year { margin-top: 2px; }
+.rd-peek-top { display: flex; align-items: flex-start; gap: 7px; }
+.rd-peek-t { font: 600 calc(16px * var(--ts))/1.3 var(--font-ui); overflow-wrap: anywhere; }
+.rd-peek-a { margin-top: 4px; font: 400 calc(12.5px * var(--ts))/1.35 var(--font-ui); color: var(--muted); overflow-wrap: anywhere; }
+.rd-peek-m { margin-top: 4px; }
+.rd-peek .rd-peek-gist { margin-top: 8px; }
+.rd-peek .rd-gist .rd-gtx { display: inline; -webkit-line-clamp: unset; overflow: visible; }
+.rd-peek-acts { flex: none; display: flex; gap: 8px; padding: 8px 12px calc(8px + var(--sab)); border-top: 1px solid var(--rim); background: var(--glass); }
+.rd-peek-btn { flex: 1; height: 38px; padding: 0 10px; border-radius: calc(var(--radius-card) * .7); border: 1px solid var(--rim); background: var(--surface-2); color: var(--text); font: 600 calc(14px * var(--ts)) var(--font-ui); cursor: pointer; }
+.rd-peek-btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+/* === /pass-read === */

@@ -1979,37 +1979,98 @@
   });
 
   // ------------------------------------------------------------- reports
+  // The list comes from a warm in-memory cache on the server (background
+  // scan) and is mirrored in localStorage, so the last list paints on open
+  // while the fresh one loads. Rows: title + "project / file"; the time
+  // lives in the day headers and the full path behind long-press/⋯.
+  const REP_LS = 'acp-reports-cache';
+  const REP_SORTS = ['changed', 'written', 'az'];
+  const REP_SORT_LABEL = { changed: 'Changed', written: 'Written', az: 'A–Z' };
+  const REP_SORT_SUB = { changed: 'changed', written: 'written', az: 'A–Z' };
+  let reports = [], repSort = 'changed';
+  try {
+    const s = localStorage.getItem('acp-reports-sort');
+    if (REP_SORTS.includes(s)) repSort = s;
+    const c = JSON.parse(localStorage.getItem(REP_LS) || 'null');
+    if (c && Array.isArray(c.reports)) reports = c.reports;
+  } catch (_) {}
 
-  let reports = [];
+  function repYmd(d) {
+    return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  }
+  function repSortList(list, mode) {
+    const out = list.slice();
+    if (mode === 'az') {
+      const t = r => (r.title || r.name || '').toLowerCase();
+      out.sort((a, b) => t(a) < t(b) ? -1 : t(a) > t(b) ? 1 : a.path < b.path ? -1 : 1);
+    } else if (mode === 'written') {
+      const day = r => r.date || repYmd(new Date(r.mtime * 1000));
+      out.sort((a, b) => day(a) !== day(b) ? (day(a) < day(b) ? 1 : -1) : b.mtime - a.mtime);
+    } else {
+      out.sort((a, b) => b.mtime !== a.mtime ? b.mtime - a.mtime : (a.path < b.path ? -1 : 1));
+    }
+    return out;
+  }
   async function loadReports() {
     const list = $('reports-list');
-    if (!reports.length) list.innerHTML = '<div class="doc-loading">Loading…</div>';
+    if (reports.length) renderReports();
+    else list.innerHTML = '<div class="doc-loading">Loading…</div>';
     try {
       const r = await api('api/reports', undefined, 'GET');
       reports = r.reports || [];
-      $('reports-sub').textContent = reports.length + ' reports, newest first';
+      try { localStorage.setItem(REP_LS, JSON.stringify({ reports, at: Date.now() })); } catch (_) {}
       renderReports();
-    } catch (e) { list.innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; }
+    } catch (e) { if (!reports.length) list.innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; }
+  }
+  function reportMenu(r) {
+    menuRows(r.title || r.name, [
+      { ico: '›', label: 'Open', act: () => openDoc(r.path) },
+      { ico: '⧉', label: 'Copy path', sub: shortPath(r.path), act: () => navigator.clipboard.writeText(r.path).then(() => toast('Copied'), () => toast('Copy failed', true)) },
+    ]);
   }
   function renderReports() {
     const q = $('reports-filter').value.trim().toLowerCase();
     const list = $('reports-list');
     list.textContent = '';
+    $('reports-sort-label').textContent = REP_SORT_LABEL[repSort];
+    $('reports-sub').textContent = reports.length + (reports.length === 1 ? ' report' : ' reports') + ' · ' + REP_SORT_SUB[repSort];
+    const items = repSortList(reports.filter(r => !q || ((r.title || r.name) + ' ' + r.path + ' ' + (r.project || '') + ' ' + (r.file || '')).toLowerCase().includes(q)), repSort);
     let day = '';
-    const items = reports.filter(r => !q || (r.title + ' ' + r.path).toLowerCase().includes(q));
+    const today = new Date().toDateString(), yest = new Date(Date.now() - 864e5).toDateString();
     for (const r of items) {
+      let label = '';
       const d = new Date(r.mtime * 1000);
-      const label = d.toDateString() === new Date().toDateString() ? 'Today' : d.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' });
-      if (label !== day) { day = label; list.appendChild(el('div', 'day-h', esc(label))); }
+      if (repSort === 'changed') label = d.toDateString() === today ? 'Today' : d.toDateString() === yest ? 'Yesterday' : d.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' });
+      else if (repSort === 'written') label = (r.date ? new Date(r.date + 'T12:00:00') : new Date(r.mtime * 1000)).toLocaleDateString([], { year: 'numeric', month: 'short', day: 'numeric' });
+      if (label && label !== day) { day = label; list.appendChild(el('div', 'day-h', esc(label))); }
       const b = el('button', 'rep');
-      b.innerHTML = '<div class="t">' + esc(r.title || r.name) + '</div><div class="m">' +
-        esc(d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) + ' · ' + shortPath(r.path)) + '</div>';
-      b.addEventListener('click', () => openDoc(r.path));
+      const proj = r.project || (r.root && r.path.startsWith(r.root) ? (r.path.slice(r.root.length).split('/').filter(Boolean)[0] || r.root.split('/').pop()) : '');
+      b.innerHTML = '<div class="rep-top"><div class="t">' + esc(r.title || r.name) + '</div><span class="rep-more" aria-hidden="true">⋯</span></div>' +
+        '<div class="m">' + (proj ? '<span class="rep-proj">' + esc(proj) + '</span> / ' : '') + esc(r.file || r.name) + '</div>';
+      let lp = null, fired = false, x0 = 0, y0 = 0;
+      b.addEventListener('pointerdown', e => {
+        fired = false; x0 = e.clientX; y0 = e.clientY;
+        clearTimeout(lp);
+        lp = setTimeout(() => { fired = true; if (navigator.vibrate) navigator.vibrate(10); reportMenu(r); }, 480);
+      });
+      b.addEventListener('pointermove', e => { if (Math.abs(e.clientX - x0) + Math.abs(e.clientY - y0) > 10) clearTimeout(lp); });
+      for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) b.addEventListener(ev, () => clearTimeout(lp));
+      b.addEventListener('contextmenu', e => { e.preventDefault(); reportMenu(r); });
+      b.addEventListener('click', e => {
+        if (fired) { fired = false; return; }
+        if (e.target.closest('.rep-more')) { reportMenu(r); return; }
+        openDoc(r.path);
+      });
       list.appendChild(b);
     }
     if (!items.length) list.appendChild(el('div', 'empty', '<b>No reports</b>' + (q ? 'Nothing matches the filter.' : 'No recent .org files under the report roots.')));
   }
   $('reports-filter').addEventListener('input', renderReports);
+  $('reports-sort').addEventListener('click', () => {
+    repSort = REP_SORTS[(REP_SORTS.indexOf(repSort) + 1) % REP_SORTS.length];
+    try { localStorage.setItem('acp-reports-sort', repSort); } catch (_) {}
+    renderReports();
+  });
   $('dock-reports').addEventListener('click', () => navigate({ view: 'reports' }));
   $('reports-back').addEventListener('click', () => history.back());
 
@@ -2592,7 +2653,13 @@
   });
 
   // ------------------------------------------------------------ Read list
-  const rd = { items: [] };
+  // Cards: year tag + title, shortened authors (First … Last), "N min left"
+  // only once started, symbol-labelled gist with KaTeX, thumbnail of the
+  // paper's main figure. Tap the gist (or More ▾) to expand in place; tap a
+  // card to read; long-press for the peek sheet; ⋯ for the menu. The
+  // list/grid toggle persists.
+  const rd = { items: [], expanded: new Set(), view: 'list' };
+  try { if (localStorage.getItem('acp-read-view') === 'grid') rd.view = 'grid'; } catch (_) {}
   async function loadRead() {
     document.title = 'Read';
     if (!rd.items.length) $('read-list').innerHTML = '<div class="empty">Loading…</div>';
@@ -2633,26 +2700,75 @@
     ]);
   }
 
+  function rdMath(root) {
+    if (!root || !window.AcpMd || !AcpMd.renderMathInText) return;
+    try { AcpMd.renderMathInText(root); } catch (_) { }
+  }
+
+  function rdLeft(it) {
+    if (it.status !== 'reading' || !it.minutes) return '';
+    const f = (it.progress && it.progress.fraction) || 0;
+    return Math.max(1, Math.round(it.minutes * (1 - f)));
+  }
+
+  function rdSections(it) {
+    const wrap = el('div', 'rd-secs');
+    for (const s of it.sections || []) {
+      const sec = el('div', 'rd-sec');
+      const h = el('div', 'rd-sec-h', esc(s.title));
+      const ul = el('ul');
+      for (const item of s.items || []) {
+        const li = el('li');
+        const sp = el('span', '', esc(item));
+        rdMath(sp);
+        li.appendChild(sp);
+        ul.appendChild(li);
+      }
+      sec.appendChild(h);
+      sec.appendChild(ul);
+      wrap.appendChild(sec);
+    }
+    return wrap;
+  }
+
   function readCard(it) {
-    const c = el('div', 'rd-card st-' + it.status);
+    const open = rd.expanded.has(it.key);
+    const c = el('div', 'rd-card st-' + it.status + (open ? ' open' : '') + (it.thumb ? ' has-thumb' : ''));
+    c.dataset.key = it.key;
     c.setAttribute('role', 'button');
     c.tabIndex = 0;
     const pct = it.progress ? Math.round(it.progress.fraction * 100) : 0;
-    const meta = [it.authors, it.year, it.minutes ? it.minutes + ' min' : '', it.figures ? it.figures + ' fig' : '', it.kind === 'article' ? 'note' : ''].filter(Boolean).join(' · ');
-    const chip = it.status === 'done' ? 'done' : it.status === 'reading' ? pct + '%' : it.order ? '#' + it.order : 'new';
+    const left = rdLeft(it);
+    const meta = [];
+    if (it.year) meta.push('<span class="rd-year">' + esc(it.year) + '</span>');
+    if (it.authors) meta.push('<span class="rd-authors">' + esc(it.authors) + '</span>');
+    if (left) meta.push('<span class="rd-left">' + left + ' min left</span>');
     c.innerHTML =
-      '<div class="rd-top"><div class="rd-t">' + esc(it.title) + '</div><span class="rd-chip">' + esc(chip) + '</span>' +
-      '<button type="button" class="rd-btn rd-more" aria-label="More">⋯</button></div>' +
-      (meta ? '<div class="rd-m">' + esc(meta) + '</div>' : '') +
-      (it.gist && it.gist.length ? '<ul class="rd-gist">' + it.gist.map(g => '<li><span>' + esc(g) + '</span></li>').join('') + '</ul>' : '') +
-      (it.progress && it.status !== 'unread' ? '<div class="rd-prog"><i style="width:' + pct + '%"></i></div>' : '') +
-      (it.cardPath || it.status === 'reading' ? '<div class="rd-foot"><span class="rd-cont">' + (it.progress && it.status === 'reading' ? 'continue ' + esc(it.progress.heading ? '§' + it.progress.heading : 'at ' + pct + '%') : '') + '</span>' +
-      (it.cardPath ? '<button type="button" class="rd-btn rd-card-btn">Card</button>' : '') + '</div>' : '');
+      '<div class="rd-main">' +
+      (it.thumb ? '<div class="rd-thumb"><img src="' + esc(it.thumb) + '" alt="" loading="lazy" decoding="async"></div>' : '') +
+      '<div class="rd-body">' +
+        '<div class="rd-top">' +
+          '<div class="rd-t">' + esc(it.title) + '</div>' +
+          (it.cardPath ? '<button type="button" class="rd-icon rd-card-ico" aria-label="Card" title="Card"><svg><use href="#i-card"/></svg></button>' : '') +
+          '<button type="button" class="rd-icon rd-more" aria-label="More"><svg><use href="#i-more"/></svg></button>' +
+        '</div>' +
+        (meta.length ? '<div class="rd-m">' + meta.join('<span class="rd-dot"> · </span>') + '</div>' : '') +
+        (it.gist && it.gist.length ? '<ul class="rd-gist">' + it.gist.map(g => {
+          const tx = '<span class="rd-gtx">' + esc(g.text || '') + '</span>';
+          return '<li><span class="rd-sym">' + esc(g.label || '•') + '</span>' + tx + '</li>';
+        }).join('') + '</ul>' : '') +
+        (it.gist && it.gist.length ? '<button type="button" class="rd-more-btn" aria-label="' + (open ? 'Fold card' : 'Expand card') + '">' + (open ? 'Less ▴' : 'More ▾') + '</button>' : '') +
+        (open && it.sections && it.sections.length ? '<div class="rd-secs-slot"></div>' : '') +
+        (it.progress && it.status !== 'unread' ? '<div class="rd-prog"><i style="width:' + pct + '%"></i></div>' : '') +
+      '</div></div>';
+    for (const sp of c.querySelectorAll('.rd-gtx')) rdMath(sp);
+    const slot = c.querySelector('.rd-secs-slot');
+    if (slot) { slot.replaceWith(rdSections(it)); } // math applied inside rdSections
     let lp = null, fired = false, x0 = 0, y0 = 0;
     c.addEventListener('pointerdown', e => {
       fired = false; x0 = e.clientX; y0 = e.clientY;
       clearTimeout(lp);
-      lp = setTimeout(() => { fired = true; if (navigator.vibrate) navigator.vibrate(10); readMenu(it); }, 480);
+      lp = setTimeout(() => { fired = true; if (navigator.vibrate) navigator.vibrate(10); rdPeek(it); }, 480);
     });
     c.addEventListener('pointermove', e => { if (Math.abs(e.clientX - x0) + Math.abs(e.clientY - y0) > 10) clearTimeout(lp); });
     for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) c.addEventListener(ev, () => clearTimeout(lp));
@@ -2660,15 +2776,112 @@
     c.addEventListener('click', e => {
       if (fired) { fired = false; return; }
       if (e.target.closest('.rd-more')) { readMenu(it); return; }
-      if (e.target.closest('.rd-card-btn')) { openRead(it, 'card'); return; }
+      if (e.target.closest('.rd-card-ico')) { openRead(it, 'card'); return; }
+      if (e.target.closest('.rd-gist, .rd-more-btn')) { toggleRead(it); return; }
       openRead(it, 'paper');
     });
     return c;
   }
 
+  function toggleRead(it) {
+    if (rd.expanded.has(it.key)) rd.expanded.delete(it.key); else rd.expanded.add(it.key);
+    const cur = Array.from($('read-list').querySelectorAll('.rd-card')).find(x => x.dataset.key === it.key);
+    if (cur) cur.replaceWith(readCard(it));
+  }
+
+  // Peek sheet (long-press): the card lifts out centred over a dimmed page
+  // with the main figure, full title, all authors, year, full gist,
+  // progress and Read · Card · Done. Tap outside or swipe down to close.
+  let rdPeekEl = null;
+  function rdPeekKey(e) { if (e.key === 'Escape') rdPeekClose(); }
+  function rdPeekClose() {
+    if (!rdPeekEl) return;
+    const e = rdPeekEl;
+    rdPeekEl = null;
+    e.classList.remove('show');
+    document.removeEventListener('keydown', rdPeekKey);
+    document.body.classList.remove('rd-peek-open');
+    setTimeout(() => { if (e.parentNode) e.remove(); }, 220);
+  }
+  function rdPeek(it) {
+    rdPeekClose();
+    const pct = it.progress ? Math.round(it.progress.fraction * 100) : 0;
+    const left = rdLeft(it);
+    const a = it.authorsFull || it.authors || '';
+    const e = document.createElement('div');
+    e.className = 'rd-peek';
+    e.innerHTML =
+      '<div class="rd-peek-bd"></div>' +
+      '<div class="rd-peek-card" role="dialog" aria-modal="true" aria-label="' + esc(it.title) + '">' +
+        (it.thumb ? '<div class="rd-peek-fig"><img src="' + esc(it.thumb) + '" alt=""></div>' : '') +
+        '<div class="rd-peek-body">' +
+          '<div class="rd-peek-top">' + (it.year ? '<span class="rd-year">' + esc(it.year) + '</span>' : '') + '<div class="rd-peek-t">' + esc(it.title) + '</div></div>' +
+          (a ? '<div class="rd-peek-a">' + esc(a) + '</div>' : '') +
+          (left ? '<div class="rd-peek-m"><span class="rd-left">' + left + ' min left</span></div>' : '') +
+          (it.gist && it.gist.length ? '<ul class="rd-gist rd-peek-gist">' + it.gist.map(g => '<li><span class="rd-sym">' + esc(g.label || '•') + '</span><span class="rd-gtx">' + esc(g.text || '') + '</span></li>').join('') + '</ul>' : '') +
+          (it.progress && it.status !== 'unread' ? '<div class="rd-prog"><i style="width:' + pct + '%"></i></div>' : '') +
+        '</div>' +
+        '<div class="rd-peek-acts">' +
+          '<button type="button" class="rd-peek-btn primary" data-act="read">Read</button>' +
+          (it.cardPath ? '<button type="button" class="rd-peek-btn" data-act="card">Card</button>' : '') +
+          '<button type="button" class="rd-peek-btn" data-act="mark">' + (it.status === 'done' ? 'Unread' : 'Done') + '</button>' +
+        '</div>' +
+      '</div>';
+    for (const sp of e.querySelectorAll('.rd-gtx')) rdMath(sp);
+    document.body.appendChild(e);
+    document.body.classList.add('rd-peek-open');
+    rdPeekEl = e;
+    document.addEventListener('keydown', rdPeekKey);
+    requestAnimationFrame(() => requestAnimationFrame(() => e.classList.add('show')));
+    e.addEventListener('click', ev => {
+      if (ev.target.closest('.rd-peek-btn')) {
+        const act = ev.target.closest('.rd-peek-btn').dataset.act;
+        if (act === 'read') { rdPeekClose(); openRead(it, 'paper'); }
+        else if (act === 'card') { rdPeekClose(); openRead(it, 'card'); }
+        else { rdPeekClose(); markRead(it, it.status === 'done' ? 'unread' : 'done'); }
+        return;
+      }
+      if (!ev.target.closest('.rd-peek-card')) rdPeekClose();
+    });
+    const card = e.querySelector('.rd-peek-card');
+    const body = e.querySelector('.rd-peek-body');
+    let sy = null, dy = 0, st = 0;
+    card.addEventListener('pointerdown', ev => {
+      if (ev.target.closest('button')) return;
+      if (ev.target.closest('.rd-peek-body') && body && body.scrollTop > 0) return;
+      sy = ev.clientY; dy = 0; st = Date.now(); card.classList.add('drag');
+    });
+    card.addEventListener('pointermove', ev => {
+      if (sy == null) return;
+      dy = ev.clientY - sy;
+      if (dy > 0 && (!body || body.scrollTop <= 0)) card.style.setProperty('--rd-dy', dy + 'px');
+      if (dy < 0) { card.style.setProperty('--rd-dy', '0px'); card.classList.remove('drag'); }
+    });
+    const end = () => {
+      if (sy == null) return;
+      const atTop = !body || body.scrollTop <= 0;
+      const drop = atTop && (dy > 56 || (Date.now() - st < 300 && dy > 18));
+      sy = null;
+      card.classList.remove('drag');
+      card.style.setProperty('--rd-dy', '0px');
+      if (drop) rdPeekClose();
+    };
+    card.addEventListener('pointerup', end);
+    card.addEventListener('pointercancel', end);
+  }
+
+  function setReadViewBtn() {
+    const b = $('read-view');
+    if (!b) return;
+    b.innerHTML = '<svg><use href="#' + (rd.view === 'grid' ? 'i-list' : 'i-grid') + '"/></svg>';
+    b.setAttribute('aria-label', rd.view === 'grid' ? 'List view' : 'Grid view');
+  }
+
   function renderRead() {
     const list = $('read-list');
     list.textContent = '';
+    list.classList.toggle('grid', rd.view === 'grid');
+    setReadViewBtn();
     const items = rd.items;
     const reading = items.filter(i => i.status === 'reading').sort((a, b) => ((b.progress && b.progress.updated) || 0) - ((a.progress && a.progress.updated) || 0));
     const next = items.filter(i => i.status === 'unread');
@@ -2682,6 +2895,11 @@
     if (!items.length) list.appendChild(el('div', 'empty', '<b>Nothing to read</b>No papers under the read roots.'));
   }
 
+  $('read-view').addEventListener('click', () => {
+    rd.view = rd.view === 'grid' ? 'list' : 'grid';
+    try { localStorage.setItem('acp-read-view', rd.view); } catch (_) {}
+    renderRead();
+  });
   $('dock-read').addEventListener('click', () => navigate({ view: 'read' }));
   $('read-back').addEventListener('click', () => history.back());
   // ============================================================== /read
