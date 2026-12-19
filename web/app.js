@@ -200,6 +200,31 @@
     const w = String(name || '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim().split(' ');
     return ((w[0] || '?')[0] + (w[1] ? w[1][0] : '')).toUpperCase();
   }
+  // === pass-home: shared helpers ===
+  // Inline markdown (bold, italics, code) for one-line previews.
+  function mdInline(v) {
+    let h = esc(v == null ? '' : String(v));
+    h = h.replace(/`([^`\n]+)`/g, '<code>$1</code>');
+    h = h.replace(/\*\*([^*\n]+)\*\*/g, '<b>$1</b>');
+    h = h.replace(/(^|[\s(])\*([^*\s][^*\n]*)\*/g, '$1<i>$2</i>');
+    h = h.replace(/(^|[\s(])_([^_\s][^_\n]*)_(?=[\s).,;:!?]|$)/g, '$1<i>$2</i>');
+    return h;
+  }
+  // Real agent icons: Hermes' default avatar image, omp as a big serif π.
+  function blobFor(name) {
+    const n = String(name || '').toLowerCase();
+    if (n.includes('hermes')) return '<span class="blob av hermes" aria-hidden="true"><img src="static/art/hermes-avatar.png" alt=""></span>';
+    if (n.includes('omp')) return '<span class="blob av pi" aria-hidden="true">π</span>';
+    return '<span class="blob" aria-hidden="true">' + esc(initials(name)) + '</span>';
+  }
+  // Last context % this device saw for a live session (from usage_update).
+  function liveCtxPct(s) {
+    if (!s || !s.sessionId) return null;
+    try { const m = JSON.parse(localStorage.getItem('acp-ctx-pct') || '{}'); return typeof m[s.sessionId] === 'number' ? m[s.sessionId] : null; }
+    catch (_) { return null; }
+  }
+  // === /pass-home: shared helpers ===
+
   function clock(ms) {
     const t = Math.max(0, Math.floor(ms / 1000)), h = Math.floor(t / 3600), m = Math.floor(t % 3600 / 60), sec = t % 60;
     return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(sec).padStart(2, '0');
@@ -211,14 +236,40 @@
     for (const e of live) e.textContent = clock(Date.now() - +e.dataset.since);
   }
 
+  // === pass-home: status line (symbols + colour) ===
+  // ● working (accent, pulsing) · ⚑ needs you (warn; tap opens Waiting) ·
+  // ○ live · ⚡ highest usage pool % when >= 40%. Zeros are hidden.
+  function dashStatus() {
+    const sub = $('dash-sub');
+    if (!sub) return;
+    const ord = ordered();
+    if (!ord.length) { sub.textContent = sessionsLoadedAt ? 'No sessions' : 'Loading…'; return; }
+    const working = ord.filter(s => s.state === 'working').length;
+    const waiting = ord.filter(needsYou).length;
+    let h = '';
+    if (working) h += '<button type="button" class="st st-work" id="st-work" aria-label="' + working + ' working">● ' + working + '<span class="st-w"> working</span></button>';
+    if (waiting) h += '<button type="button" class="st st-need" id="st-need" aria-label="' + waiting + ' need you">⚑ ' + waiting + '<span class="st-w"> needs you</span></button>';
+    h += '<span class="st st-live" aria-label="' + ord.length + ' live">○ ' + ord.length + '<span class="st-w"> live</span></span>';
+    const mx = usMaxPct();
+    if (mx && mx.pct >= 40) h += '<button type="button" class="st st-pool lv' + usLevel(mx.pct) + '" id="st-pool" aria-label="highest usage pool ' + usPct(mx.pct) + '">⚡ ' + usPct(mx.pct) + '</button>';
+    sub.innerHTML = h;
+    const need = $('st-need'); if (need) need.addEventListener('click', e => { e.stopPropagation(); openWaiting(); });
+    const work = $('st-work'); if (work) work.addEventListener('click', e => { e.stopPropagation(); $('dash-list').scrollTo({ top: 0, behavior: 'smooth' }); });
+    const pool = $('st-pool'); if (pool) pool.addEventListener('click', e => { e.stopPropagation(); usageSheet(); openSheet('sheet-usage'); if (!us.data) usageLoad(false); });
+  }
+  function usMaxPct() {
+    let best = null;
+    for (const p of (us.data && us.data.pools) || []) for (const l of p.limits || []) if (l && (best === null || l.pct > best.pct)) best = { pct: l.pct, pool: p };
+    return best;
+  }
+  // === /pass-home: status line ===
+
   function renderDash() {
     const list = $('dash-live');
     const ord = ordered();
     const waiting = ord.filter(needsYou).length;
     const working = ord.filter(s => s.state === 'working').length;
-    $('dash-sub').textContent = ord.length
-      ? ord.length + ' session' + (ord.length === 1 ? '' : 's') + (waiting ? ' · ' + waiting + ' need you' : '') + (working ? ' · ' + working + ' working' : '')
-      : 'No sessions';
+    dashStatus();
     const now = Date.now();
     for (const s of ord) { if (s.state === 'working') { if (!workingSince.has(s.pid)) workingSince.set(s.pid, now); } else workingSince.delete(s.pid); }
     for (const pid of [...workingSince.keys()]) if (!ord.some(s => s.pid === pid)) workingSince.delete(pid);
@@ -243,8 +294,8 @@
     const groups = new Map();
     for (const s of live) { const k = agentOf(s); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(s); }
     for (const [name, items] of groups) {
-      const projects = [...new Set(items.map(s => s.project || shortPath(s.cwd)).filter(Boolean))];
-      list.appendChild(el('div', 'agent', '<span class="blob">' + esc(initials(name)) + '</span><span class="name">' + esc(name) + '</span>' +
+      const projects = [...new Set(items.map(s => s.project || '').filter(p => p && p !== 'Other'))];
+      list.appendChild(el('div', 'agent', blobFor(name) + '<span class="name">' + esc(name) + '</span>' +
         '<span class="tag">' + esc(projects.join(' · ')) + '</span>'));
       const tree = el('div', 'tree');
       for (const s of items) tree.appendChild(sessionRow(s));
@@ -282,7 +333,7 @@
       '<div class="row1"><span class="t">' + esc(sessionName(s)) + '</span>' +
       '<span class="pill ' + (perm ? 'need">permission' : 'unread">reply') + '</span></div>' +
       '<div class="m">' + esc(sessionMeta(s)) + '</div>' +
-      (ask ? '<div class="ask">' + esc(ask) + '</div>' : '') + '<div class="acts"></div>';
+      (ask ? '<div class="ask">' + mdInline(ask) + '</div>' : '') + '<div class="acts"></div>';
     c.querySelector('.row1').appendChild(moreButton(s));
     const acts = c.querySelector('.acts');
     const open = el('button', 'sbtn pri', perm ? 'Answer' : 'Open');
@@ -299,18 +350,25 @@
     return c;
   }
 
-  // Session tree row: name, one faint line of context, live timer or age.
+  // Session tree row (pass-home): title, state, context %, age and a one-line
+  // preview (the cached session status when present, else the last reply).
+  // The cwd/project stays inside the session.
   function sessionRow(s) {
     const r = el('div', 'srow');
     r.setAttribute('role', 'button');
     const working = s.state === 'working';
-    const preview = s.lastAgent || (s.lastUser ? 'You: ' + s.lastUser : working ? 'Working…' : '');
+    const perm = s.state === 'permission';
+    const preview = s.summary || s.lastAgent || (s.lastUser ? 'You: ' + s.lastUser : working ? 'Working…' : '');
     const since = workingSince.get(s.pid);
-    r.innerHTML = (working ? '<span class="dot"></span>' : '') +
-      '<div class="body"><div class="t">' + esc(sessionName(s)) + '</div>' +
-      '<div class="p">' + esc([s.project || shortPath(s.cwd), preview].filter(Boolean).join(' · ')) + '</div></div>' +
+    const pct = liveCtxPct(s);
+    let stateIco = '';
+    if (working) stateIco = '<span class="dot"></span>';
+    else if (perm || isUnread(s)) stateIco = '<span class="st-flag" aria-label="needs you">⚑</span>';
+    r.innerHTML = stateIco + '<div class="body"><div class="t">' + esc(sessionName(s)) + '</div>' +
+      (preview ? '<div class="p">' + mdInline(preview) + '</div>' : '') + '</div>' +
+      '<span class="meta">' + (pct != null ? '<span class="ctx lv' + usLevel(pct) + '">' + Math.round(pct) + '%</span>' : '') +
       (working && since ? '<span class="tm live" data-since="' + since + '">' + clock(Date.now() - since) + '</span>'
-        : s.lastActivity ? '<span class="tm">' + timeAgo(s.lastActivity * 1000) + '</span>' : '');
+        : s.lastActivity ? '<span class="tm">' + timeAgo(s.lastActivity * 1000) + '</span>' : '') + '</span>';
     r.appendChild(moreButton(s));
     r.addEventListener('click', () => navigate({ view: 'chat', pid: s.pid }));
     return r;
@@ -2790,20 +2848,118 @@
     if (t >= start - 6 * 86400000) return 'This week';
     return 'Older';
   }
-  function hhSrcClass(label) {
+  function hhSrcKind(label) {
     const l = String(label || '').toLowerCase();
     return l === 'discord' ? 'discord' : l === 'emacs' ? 'emacs' : l === 'cli' || l === 'tui' ? 'cli' : 'other';
   }
+  function hhSrcClass(label) { return hhSrcKind(label); } // inline source pill in the preview sheet
+  // Source chips are tiny icons: Discord mark, an italic serif E for Emacs,
+  // >_ for CLI/TUI, a dot for anything else.
+  const HH_ICO = {
+    discord: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M19.3 5.3A16 16 0 0 0 15.4 4l-.5 1a14.6 14.6 0 0 0-5.8 0L8.6 4a16 16 0 0 0-3.9 1.3C2.2 9.1 1.5 12.8 1.8 16.4A16 16 0 0 0 6.7 19l1-1.6a10 10 0 0 1-1.6-.8l.4-.3a11.4 11.4 0 0 0 9.8 0l.4.3a10 10 0 0 1-1.6.8l1 1.6a16 16 0 0 0 4.9-2.6c.4-4.2-.7-7.9-2.7-11.1zM8.5 14.3c-1 0-1.7-.9-1.7-1.9s.7-1.9 1.7-1.9 1.8.9 1.7 1.9c0 1-.7 1.9-1.7 1.9zm7 0c-1 0-1.7-.9-1.7-1.9s.7-1.9 1.7-1.9 1.8.9 1.7 1.9c0 1-.7 1.9-1.7 1.9z"/></svg>',
+    emacs: '<svg viewBox="0 0 24 24" aria-hidden="true"><text x="12" y="18" text-anchor="middle" font-size="18" font-weight="700" font-style="italic" font-family="Georgia,serif" fill="currentColor">E</text></svg>',
+    cli: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7l5 5-5 5M11 17h8" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+    other: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="6" fill="currentColor"/></svg>'
+  };
   function hhSrcChip(it) {
-    return '<span class="hh-src ' + hhSrcClass(it.sourceLabel) + '">' + esc(it.sourceLabel || it.source || '') + '</span>';
+    const k = hhSrcKind(it.sourceLabel);
+    const label = it.sourceLabel || it.source || '';
+    return '<span class="hh-src-ico ' + k + '" title="' + esc(label) + '" aria-label="' + esc(label) + '">' + (HH_ICO[k] || '') + '</span>';
   }
   // «…» marks the FTS hit; render it as <mark> after escaping.
   function hhMatchHTML(s) { return esc(s).replace(/«/g, '<mark>').replace(/»/g, '</mark>'); }
+
+  // === pass-home: History view, folding and one-shot filter ===
+  // View (agent/project/day), the one-shot filter and folded groups are
+  // remembered per device; day groups older than Today start folded.
+  hh.view = (() => { const v = localStorage.getItem('acp-hh-view'); return v === 'project' || v === 'day' ? v : 'agent'; })();
+  hh.all = localStorage.getItem('acp-hh-oneshot') === '1';
+  function hhFoldMap() { try { return JSON.parse(localStorage.getItem('acp-hh-fold') || '{}') || {}; } catch (_) { return {}; } }
+  function hhFolded(key) { const m = hhFoldMap(); if (key in m) return !!m[key]; return key.startsWith('d:') && key !== 'd:Today'; }
+  function hhToggleFold(key) {
+    const m = hhFoldMap();
+    m[key] = !hhFolded(key);
+    try { localStorage.setItem('acp-hh-fold', JSON.stringify(m)); } catch (_) {}
+    hhRender();
+  }
+  function hhFoldBtn(key, inner, cls) {
+    const folded = hhFolded(key);
+    const b = el('button', cls + (folded ? ' folded' : ''), inner + '<span class="hh-chev" aria-hidden="true">▾</span>');
+    b.type = 'button';
+    b.setAttribute('aria-expanded', folded ? 'false' : 'true');
+    b.addEventListener('click', e => { e.preventDefault(); hhToggleFold(key); });
+    return b;
+  }
+  function hhDayTree(parent, items) {
+    const counts = {};
+    for (const it of items) { const d = hhDay(it.lastActive); counts[d] = (counts[d] || 0) + 1; }
+    let day = '', tree = null;
+    for (const it of items) {
+      const d = hhDay(it.lastActive);
+      if (d !== day) {
+        day = d;
+        const key = 'd:' + d;
+        const folded = hhFolded(key);
+        parent.appendChild(hhFoldBtn(key, esc(d) + (folded ? ' <span class="count">' + counts[d] + '</span>' : ''), 'hh-day'));
+        if (folded) { tree = null; continue; }
+        tree = el('div', 'tree');
+        parent.appendChild(tree);
+      }
+      if (tree) tree.appendChild(hhRow(it));
+    }
+  }
+  function hhAgentGroup(list, name, items, tag) {
+    const key = 'a:' + name;
+    const folded = hhFolded(key);
+    const head = hhFoldBtn(key, blobFor(name) + '<span class="name">' + esc(name) + '</span>' +
+      '<span class="tag">' + esc(tag) + '</span>', 'agent hh-agent');
+    list.appendChild(head);
+    if (!folded) hhDayTree(list, items);
+  }
+  function hhProjectGroups(list, items) {
+    const groups = new Map();
+    for (const it of items) {
+      const p = it.project || 'Other';
+      if (!groups.has(p)) groups.set(p, { items: [], last: 0 });
+      groups.get(p).items.push(it);
+      groups.get(p).last = Math.max(groups.get(p).last, it.lastActive || 0);
+    }
+    const sorted = [...groups.entries()].sort((a, b) => (a[0] === 'Other') - (b[0] === 'Other') || b[1].last - a[1].last || a[0].localeCompare(b[0]));
+    for (const [name, g] of sorted) {
+      const key = 'p:' + name;
+      const folded = hhFolded(key);
+      list.appendChild(hhFoldBtn(key, '<span class="blob">' + esc(initials(name)) + '</span><span class="name">' + esc(name) + '</span>' +
+        '<span class="tag">' + g.items.length + (g.items.length === 1 ? ' session' : ' sessions') + '</span>', 'agent hh-agent hh-proj'));
+      if (folded) continue;
+      const tree = el('div', 'tree');
+      for (const it of g.items.slice().sort((a, b) => b.lastActive - a.lastActive)) tree.appendChild(hhRow(it));
+      list.appendChild(tree);
+    }
+  }
+  function hhFlatByDay(list, items) {
+    const order = ['Today', 'Yesterday', 'This week', 'Older'];
+    const buckets = new Map();
+    for (const it of items) { const d = hhDay(it.lastActive); if (!buckets.has(d)) buckets.set(d, []); buckets.get(d).push(it); }
+    for (const d of order) {
+      const arr = buckets.get(d);
+      if (!arr || !arr.length) continue;
+      arr.sort((a, b) => b.lastActive - a.lastActive);
+      const key = 'd:' + d;
+      const folded = hhFolded(key);
+      list.appendChild(hhFoldBtn(key, esc(d) + (folded ? ' <span class="count">' + arr.length + '</span>' : ''), 'hh-day'));
+      if (folded) continue;
+      const tree = el('div', 'tree');
+      for (const it of arr) tree.appendChild(hhRow(it));
+      list.appendChild(tree);
+    }
+  }
+  // === /pass-home: History view, folding and one-shot filter ===
 
   async function hhLoad(reset) {
     if (reset) {
       hh.seq++;
       Object.assign(hh, { hermes: [], omp: [], hermesMore: false, ompMore: false, ompTotal: 0, hermesError: '', loading: false });
+      hhRender();
     }
     if (hh.loading) return;
     const first = !hh.hermes.length && !hh.omp.length;
@@ -2820,6 +2976,7 @@
     try {
       const qs = new URLSearchParams({ limit: HH_PAGE, offset });
       if (hh.q) qs.set('q', hh.q);
+      if (hh.all) qs.set('oneshot', '1');
       if (agent) qs.set('agent', agent);
       const r = await api('api/history?' + qs, undefined, 'GET');
       if (seq !== hh.seq) return;
@@ -2835,7 +2992,7 @@
 
   function hhRenderMore() {
     const m = $('hh-more');
-    m.textContent = hh.loading ? 'Loading…' : (hh.hermesMore || hh.ompMore) ? '' : '';
+    m.textContent = hh.loading ? 'Loading…' : '';
   }
 
   function hhRow(it) {
@@ -2844,32 +3001,20 @@
     r.dataset.id = it.id;
     const live = hhIsLive(it);
     r.classList.toggle('is-live', live);
-    const line = it.match ? hhMatchHTML(it.match)
-      : esc(it.lastAgent || (it.lastUser ? 'You: ' + it.lastUser : shortPath(it.cwd)));
+    let line, cls = '';
+    if (it.match) line = hhMatchHTML(it.match);
+    else {
+      const text = it.summary || it.lastAgent || (it.lastUser ? 'You: ' + it.lastUser : shortPath(it.cwd));
+      line = mdInline(text);
+      if (it.summary) cls = ' hh-sum';
+    }
     r.innerHTML = '<span class="dot"></span>' +
       '<div class="body"><div class="t">' + esc(it.title) + '</div>' +
       '<div class="p">' + hhSrcChip(it) + (it.warn ? '<span class="hh-warn-dot" title="Discord thread active">●</span>' : '') +
-      '<span class="hh-line">' + line + '</span></div></div>' +
+      '<span class="hh-line' + cls + '">' + line + '</span></div></div>' +
       '<span class="tm">' + timeAgo(it.lastActive * 1000) + '</span>';
     r.addEventListener('click', () => hhOpen(it));
     return r;
-  }
-
-  function hhGroup(list, name, blob, items, tag) {
-    const head = el('div', 'agent hh-agent', '<span class="blob">' + esc(blob) + '</span><span class="name">' + esc(name) + '</span>' +
-      (tag ? '<span class="tag">' + esc(tag) + '</span>' : ''));
-    list.appendChild(head);
-    let day = '', tree = null;
-    for (const it of items) {
-      const d = hhDay(it.lastActive);
-      if (d !== day) {
-        day = d;
-        list.appendChild(el('div', 'hh-day', esc(d)));
-        tree = el('div', 'tree');
-        list.appendChild(tree);
-      }
-      tree.appendChild(hhRow(it));
-    }
   }
 
   function hhRender() {
@@ -2877,11 +3022,21 @@
     list.textContent = '';
     const nH = hh.hermes.length + (hh.hermesMore ? '+' : '');
     $('hh-count').textContent = hh.q ? (hh.hermes.length + hh.ompTotal) + (hh.hermesMore ? '+' : '') + ' found' : '';
+    for (const b of $('hh-views').querySelectorAll('button')) b.classList.toggle('on', b.dataset.hhv === hh.view);
+    $('hh-oneshot').setAttribute('aria-pressed', hh.all ? 'true' : 'false');
     if (hh.hermesError) list.appendChild(el('div', 'hh-empty', esc(hh.hermesError)));
-    if (hh.hermes.length) hhGroup(list, 'Hermes', 'H', hh.hermes, nH + ' sessions');
-    if (hh.omp.length) hhGroup(list, 'omp · p14s', 'om', hh.omp, hh.ompTotal + ' sessions · read-only');
-    if (!hh.hermes.length && !hh.omp.length && !hh.loading) {
-      list.appendChild(el('div', 'hh-empty', hh.q ? 'Nothing matches “' + esc(hh.q) + '”.' : 'No past sessions.'));
+    const all = hh.hermes.concat(hh.omp);
+    if (hh.view === 'project') {
+      if (all.length) hhProjectGroups(list, all);
+    } else if (hh.view === 'day') {
+      if (all.length) hhFlatByDay(list, all);
+    } else {
+      if (hh.hermes.length) hhAgentGroup(list, 'Hermes', hh.hermes, nH + ' sessions');
+      if (hh.omp.length) hhAgentGroup(list, 'omp · p14s', hh.omp, hh.ompTotal + ' sessions · read-only');
+    }
+    if (!all.length && !hh.loading) {
+      list.appendChild(el('div', 'hh-empty', hh.q ? 'Nothing matches “' + esc(hh.q) + '”.'
+        : hh.all ? 'No past sessions.' : 'No past sessions. One-shot runs are hidden; tap one-shot to show them.'));
     }
   }
 
@@ -2922,6 +3077,18 @@
     $('hh-q').value = ''; $('hh-clear').hidden = true;
     if (hh.q) { hh.q = ''; hhLoad(true); }
   });
+  $('hh-views').addEventListener('click', e => {
+    const b = e.target.closest('button[data-hhv]');
+    if (!b || hh.view === b.dataset.hhv) return;
+    hh.view = b.dataset.hhv;
+    try { localStorage.setItem('acp-hh-view', hh.view); } catch (_) {}
+    hhRender();
+  });
+  $('hh-oneshot').addEventListener('click', () => {
+    hh.all = !hh.all;
+    try { localStorage.setItem('acp-hh-oneshot', hh.all ? '1' : '0'); } catch (_) {}
+    hhLoad(true);
+  });
 
   // ---------------------------------------------------------- preview sheet
 
@@ -2939,8 +3106,10 @@
     src.className = 'hh-src ' + hhSrcClass(it.sourceLabel);
     src.textContent = it.sourceLabel || '';
     const bits = [it.agent === 'omp' ? 'omp · p14s' : 'Hermes', shortPath(it.cwd), it.messages ? it.messages + ' messages' : '',
+      it.cost >= 0.01 ? usMoney(it.cost) : '',
       'active ' + timeAgo(it.lastActive * 1000) + (timeAgo(it.lastActive * 1000) === 'now' ? '' : ' ago')].filter(Boolean);
-    $('hp-meta').innerHTML = (hhIsLive(it) ? '<span class="hh-live-pill">live</span>' : '') + esc(bits.join(' · '));
+    $('hp-meta').innerHTML = (it.summary ? '<div class="hp-sum">' + esc(it.summary) + '</div>' : '') +
+      (hhIsLive(it) ? '<span class="hh-live-pill">live</span>' : '') + esc(bits.join(' · '));
   }
 
   function hhResetActions(it) {
@@ -2978,6 +3147,12 @@
       Object.assign(it, r.session || {}, { title: (r.session && r.session.title) || it.title });
       hhSetMeta(it);
       hhResetActions(it);
+      if (it.agent === 'hermes' && !(it.cost >= 0)) {
+        api('api/usage/session?id=' + encodeURIComponent(it.id), undefined, 'GET').then(u => {
+          const c = u && u.total ? u.total.costUsd : 0;
+          if (hh.cur === it && c >= 0.01) { it.cost = c; hhSetMeta(it); }
+        }).catch(() => {});
+      }
       box.textContent = '';
       const msgs = r.messages || [];
       if (!msgs.length) box.appendChild(el('div', 'hh-empty', 'No messages to show.'));
@@ -3151,15 +3326,19 @@
     }
   }
 
-  // One cell of the Home card: "5h 11%" over a thin bar, reset countdown.
-  function usCell(l, win) {
-    if (!l) return '<div class="uc-cell none"><div class="uc-top"><span class="uc-w">' + win + '</span><span class="uc-p">–</span></div><div class="ubar"><i></i></div><div class="uc-r">no data</div></div>';
+  // === pass-home: usage card ===
+  // One compact row per subscription, only the windows it actually has
+  // (NEU has no 7d; OpenCode Go has 5h, 7d and monthly). The warning line
+  // only appears when the projection nears 100%.
+  const US_WIN_SHORT = { '5h': '5h', '7d': '7d', 'monthly': 'mo' };
+  function usWinShort(w) { return US_WIN_SHORT[w] || w; }
+  function usCell(l) {
+    if (!l) return '';
     const lv = usLevel(l.pct);
-    const reset = l.resetsAt ? '↻ ' + usLeftShort(l.resetsAt - Date.now()) : l.pct ? '' : 'idle';
     const proj = l.projectedAtReset != null && l.projectedAtReset > l.pct ? Math.min(100, l.projectedAtReset) : 0;
-    return '<div class="uc-cell lv' + lv + '"><div class="uc-top"><span class="uc-w">' + win + '</span><span class="uc-p">' + usPct(l.pct) + '</span></div>' +
-      '<div class="ubar">' + (proj ? '<b style="width:' + proj + '%"></b>' : '') + '<i style="width:' + Math.min(100, l.pct) + '%"></i></div>' +
-      '<div class="uc-r">' + (l.hitsFullAt ? '<span class="uc-hot">100% in ' + usLeftShort(l.hitsFullAt - Date.now()) + '</span>' : esc(reset)) + '</div></div>';
+    const warn = l.hitsFullAt ? '<div class="uc-r"><span class="uc-hot">100% in ' + usLeftShort(l.hitsFullAt - Date.now()) + '</span></div>' : '';
+    return '<div class="uc-cell lv' + lv + '"><div class="uc-top"><span class="uc-w">' + esc(usWinShort(l.window)) + '</span><span class="uc-p">' + usPct(l.pct) + '</span></div>' +
+      '<div class="ubar">' + (proj ? '<b style="width:' + proj + '%"></b>' : '') + '<i style="width:' + Math.min(100, l.pct) + '%"></i></div>' + warn + '</div>';
   }
 
   function usageCard() {
@@ -3167,14 +3346,18 @@
     if (!d) { c.hidden = true; return; }
     c.hidden = false;
     const pools = d.pools || [];
-    let h = '<div class="uc-head"><span class="uc-t">Claude usage</span><span class="uc-sub">' +
+    let h = '<div class="uc-head"><span class="uc-t">Usage</span><span class="uc-sub">' +
       (d.error ? 'unavailable' : d.lastFetched ? (d.stale ? '<span class="uc-stale">stale · </span>' : '') + timeAgo(d.lastFetched) + (timeAgo(d.lastFetched) === 'now' ? '' : ' ago') : 'loading…') +
       '</span><span class="chev">›</span></div>';
     for (const p of pools) {
+      const limits = p.limits || [];
+      if (!limits.length && p.id === 'opencode-go') continue;
       h += '<div class="uc-row"><span class="uc-pool">' + esc(p.label) + (p.error ? ' <span class="uc-stale">!</span>' : '') + '</span>' +
-        US_WIN.map(w => usCell(usLimit(p, w), w)).join('') + '</div>';
+        (limits.length ? limits.map(usCell).join('')
+          : '<div class="uc-cell none"><span class="uc-note">' + (p.error ? 'unavailable' : 'loading…') + '</span></div>') + '</div>';
     }
     c.innerHTML = h;
+    if (state.view === 'dash' && sessionsLoadedAt) dashStatus();
   }
   $('uc').addEventListener('click', () => { usageSheet(); openSheet('sheet-usage'); if (!us.data || Date.now() - us.at > 60000) usageLoad(false); });
 
@@ -3197,9 +3380,7 @@
     for (const p of d.pools || []) {
       h += '<div class="us-pool"><div class="us-ph"><span class="us-pn">' + esc(p.label) + '</span><span class="us-pa">' + esc((p.agents || []).join(' · ')) + '</span></div>';
       if (p.error) h += '<div class="us-err">' + esc(p.error) + '</div>';
-      for (const w of US_WIN) {
-        const l = usLimit(p, w);
-        if (!l) { h += '<div class="us-lim none"><div class="us-lh"><span>' + (w === '5h' ? '5-hour' : '7-day') + '</span><span class="us-big">–</span></div><div class="us-note">Not reported (no usage in this window yet).</div></div>'; continue; }
+      for (const l of p.limits || []) {
         const lv = usLevel(l.pct);
         const proj = l.projectedAtReset != null && l.projectedAtReset > l.pct ? Math.min(100, l.projectedAtReset) : 0;
         h += '<div class="us-lim lv' + lv + '"><div class="us-lh"><span>' + esc(l.label) + '</span><span class="us-big">' + usPct(l.pct) + '</span></div>' +
@@ -3208,6 +3389,7 @@
           '<div class="us-note">' + (l.resetsAt ? 'Resets ' + esc(usAt(l.resetsAt)) + ' · in ' + usLeft(l.resetsAt - Date.now()) : '') + '</div>' +
           '<div class="us-note">' + usBurn(l) + '</div></div>';
       }
+      if (!(p.limits || []).length && !p.error) h += '<div class="us-note">No limits reported for this plan.</div>';
       h += '</div>';
     }
     if (d.spend && d.spend.length) {
@@ -3260,6 +3442,13 @@
   }
   function usageChipLive(live) {
     if (chat.usage && chat.usage.size) localStorage.setItem('acp-usage-ctx-size', chat.usage.size);
+    if (chat.usage && chat.usage.size && chat.sessionId) {
+      try {
+        const m = JSON.parse(localStorage.getItem('acp-ctx-pct') || '{}');
+        m[chat.sessionId] = 100 * chat.usage.used / chat.usage.size;
+        localStorage.setItem('acp-ctx-pct', JSON.stringify(m));
+      } catch (_) {}
+    }
     if (!live) return;
     usageChipRender();
     // A usage_update follows each turn: the tokens in state.db moved too.
@@ -3299,29 +3488,8 @@
   $('chat-usage').addEventListener('click', e => { e.stopPropagation(); sessionUsageSheet(); openSheet('sheet-susage'); usageSessLoad(true); });
   $('su-pools').addEventListener('click', () => { usageSheet(); openSheet('sheet-usage'); if (!us.data) usageLoad(false); });
 
-  // ----- history rows: cost next to the age (one aggregate query per render)
-  async function usageDecorateHistory() {
-    const rows = [...$('hh-list').querySelectorAll('.hrow[data-id]')].filter(r => !r.querySelector('.hh-cost'));
-    if (!rows.length) return;
-    const fresh = Date.now() - us.costAt < 60000;
-    const need = rows.map(r => r.dataset.id).filter(id => /^(\d{8}_\d{6}_|local-)/.test(id) && !(fresh && us.costs.has(id)));
-    if (need.length) {
-      try {
-        const r = await api('api/usage/session?ids=' + need.slice(0, 200).join(','), undefined, 'GET');
-        for (const id of need) us.costs.set(id, (r.costs || {})[id] || 0);
-        us.costAt = Date.now();
-      } catch (_) { return; }
-    }
-    for (const r of rows) {
-      const c = us.costs.get(r.dataset.id);
-      if (c >= 0.01 && !r.querySelector('.hh-cost')) {
-        const tm = r.querySelector('.tm');
-        if (tm) tm.insertAdjacentHTML('afterbegin', '<span class="hh-cost">' + usMoney(c) + '</span>');
-      }
-    }
-  }
-  let usDecoT = null;
-  new MutationObserver(() => { clearTimeout(usDecoT); usDecoT = setTimeout(usageDecorateHistory, 250); }).observe($('hh-list'), { childList: true });
+  // History rows no longer show cost; it lives in the preview sheet and
+  // the per-session usage sheet (pass-home).
 
   // Home card: on boot, then every minute while Home is visible (the server
   // caches; it refetches from omp every 5 minutes on its own).

@@ -69,10 +69,17 @@
     <main id="dash-list" class="scroll">
       <div id="dash-live"></div>
       <!-- Usage: Claude pool quotas (see the "Usage" section of app.js/app.css) -->
-      <section id="uc" class="uc card" role="button" aria-label="Claude usage" hidden></section>
+      <section id="uc" class="uc card" role="button" aria-label="Usage" hidden></section>
       <!-- Home history (past sessions, search, resume): see the "Home history" section of app.js/app.css -->
       <section id="hh" class="hh" aria-label="History">
-        <div class="section-h">History <span class="count" id="hh-count"></span></div>
+        <div class="section-h">History <span class="count" id="hh-count"></span>
+          <button type="button" class="hh-filter-chip" id="hh-oneshot" aria-pressed="false" title="Show one-shot and test sessions">one-shot</button>
+        </div>
+        <div class="hh-views" id="hh-views" role="group" aria-label="Group history by">
+          <button type="button" data-hhv="agent">By agent</button>
+          <button type="button" data-hhv="project">By project</button>
+          <button type="button" data-hhv="day">By day</button>
+        </div>
         <label class="hh-search">
           <svg aria-hidden="true"><use href="#i-search"/></svg>
           <input id="hh-q" type="search" placeholder="Search past sessions" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="search">
@@ -301,9 +308,9 @@
 </section>
 
 <!-- Usage: pool details and per-session usage -->
-<section class="sheet tall" id="sheet-usage" aria-label="Claude usage" role="dialog">
+<section class="sheet tall" id="sheet-usage" aria-label="Usage" role="dialog">
   <div class="grip"></div>
-  <div class="sheet-head"><h2>Claude usage</h2><button class="chip" id="us-refresh">Refresh</button></div>
+  <div class="sheet-head"><h2>Usage</h2><button class="chip" id="us-refresh">Refresh</button></div>
   <div class="us-sub" id="us-sub"></div>
   <div id="us-body" class="us-body scroll"></div>
 </section>
