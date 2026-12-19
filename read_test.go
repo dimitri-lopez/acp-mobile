@@ -163,14 +163,14 @@ func TestReadPosition(t *testing.T) {
 
 func TestShortenAuthors(t *testing.T) {
 	cases := map[string]string{
-		"":                                 "",
-		"Parag":                            "Parag",
-		"Yang, Karspeck, Shaman":           "Yang, Karspeck, Shaman",
-		"Whitehouse, Whiteley, Rimella":    "Whitehouse, Whiteley, Rimella",
+		"":                              "",
+		"Parag":                         "Parag",
+		"Yang, Karspeck, Shaman":        "Yang, Karspeck, Shaman",
+		"Whitehouse, Whiteley, Rimella": "Whitehouse, Whiteley, Rimella",
 		"Hines, Mathis, Johansson, Reed, Biggerstaff, Borchering": "Hines … Borchering",
-		"Aygün, Belyaeva, …, Brenner": "Aygün … Brenner",
-		"Novikov, Vũ, Eisenberger, …, Balog": "Novikov … Balog",
-		"Steyn, Parag, Thompson, Donnelly": "Steyn … Donnelly",
+		"Aygün, Belyaeva, …, Brenner":                             "Aygün … Brenner",
+		"Novikov, Vũ, Eisenberger, …, Balog":                      "Novikov … Balog",
+		"Steyn, Parag, Thompson, Donnelly":                        "Steyn … Donnelly",
 	}
 	for in, want := range cases {
 		if got := shortenAuthors(in); got != want {
