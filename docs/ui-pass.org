@@ -134,6 +134,10 @@ From markup 2026-12-19 12:18 on parag2021-epifilter/card.org.
 ** TODO Annotation storage: org-remark-compatible notes file, so Emacs sees the same highlights
 
 * Parked ideas (not in this pass)
+** Never lose a typed prompt: drafts live in an Emacs buffer
+His words (2026-12-19): "Can we add a feature such that I won't lose any content in my typed up prompts? Can we persist them to an emacs buffer as I write them so if the app crashes in me or similar I don't lose my progress."
+- Default: the composer streams its draft (debounced, ~1 s) to the daemon, into the session's agent-shell input area or a per-session draft buffer, so the same draft shows in Emacs and survives app crashes and reloads; on open, the app reads the draft back.
+- Fits "one interface": the Emacs daemon holds the state, the app is a window.
 ** Reports from the notes search (RAG)
 - Said (pin 3 of 23:36, on the ⋯ button): "If we could get a similar reports feature using our rag setup or maybe we park that idea for the future".
 - Parked. Open question: which "rag setup" (agent-recall over the agent transcripts, or a notes index), and does "reports" mean an agent-written summary of what the notes say about the current doc, shown from its ⋯ menu?
