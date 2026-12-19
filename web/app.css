@@ -1147,6 +1147,46 @@ svg.li { width: 1.15em; height: 1.15em; fill: none; stroke: currentColor; stroke
 
 /* Doc / org view header: back · title (2 lines) · ⋯, overlaid on the text so it
    can slide away while scrolling (browser style, shown again on scroll up). */
+/* === paper reading === */
+/* Phones: no indentation by depth (headings show depth by size/colour). */
+@media (max-width: 760px) { .orgview .cm-line { --d: 0 !important; } }
+/* Breadcrumbs: under the header, at the very top when the header hides. */
+#edit > .crumbs { position: absolute; left: 0; right: 0; top: var(--hdr-h, calc(var(--sat) + 58px)); z-index: 5; display: flex; align-items: center; gap: 2px;
+  padding: 3px 14px 5px; overflow-x: auto; white-space: nowrap; scrollbar-width: none;
+  background: linear-gradient(var(--bg) 70%, transparent); transition: top .2s cubic-bezier(.2,.8,.2,1); }
+#edit > .crumbs::-webkit-scrollbar { display: none; }
+#edit.bar-hidden > .crumbs { top: var(--sat); }
+#edit > .crumbs[hidden] { display: none; }
+.crumbs .crumb { flex: none; max-width: 60vw; overflow: hidden; text-overflow: ellipsis; border: 0; background: none; padding: 2px 4px; border-radius: var(--radius-chip);
+  color: var(--muted); font: 500 calc(11.5px * var(--ts)) var(--font-ui); }
+.crumbs .crumb:last-child { color: var(--text); }
+.crumbs .crumb:active { background: var(--press); }
+.crumbs .crumb-sep { color: var(--faint); font-size: calc(11px * var(--ts)); }
+/* Citations: compact numbered superscripts */
+.orgview .cm-o-citen { font: 600 .62em var(--font-ui); color: var(--accent); vertical-align: .55em; line-height: 0; padding: 0 .12em; cursor: pointer; white-space: nowrap; }
+.ref-card { display: flex; gap: 10px; padding: 8px 4px; border-bottom: 1px solid var(--rim); font: 400 calc(13.5px * var(--ts))/1.45 var(--font-read); color: var(--text); }
+.ref-card:last-child { border-bottom: 0; }
+.ref-n { flex: none; min-width: 2.2em; color: var(--accent); font: 600 calc(12px * var(--ts)) var(--font-ui); padding-top: 2px; }
+.ref-doi { display: inline-flex; align-items: center; gap: 4px; margin-top: 6px; color: var(--accent); font: 500 calc(12px * var(--ts)) var(--font-ui); text-decoration: none; }
+/* Figures: caption under the image; tap for full screen */
+.orgview .cm-o-img img { cursor: zoom-in; }
+.orgview .cm-o-figcap { display: block; margin: .45em 0 .2em; font: 400 calc(12.5px * var(--ts))/1.45 var(--font-ui); color: var(--muted); }
+.fig-view { position: fixed; inset: 0; z-index: 80; display: none; flex-direction: column; background: rgba(0,0,0,.94); }
+.fig-view.show { display: flex; }
+.fig-stage { flex: 1; min-height: 0; display: grid; place-items: center; overflow: hidden; touch-action: none; }
+.fig-stage img { max-width: 100%; max-height: 100%; transform-origin: center; background: #fff; border-radius: 4px; }
+.fig-cap { max-height: 30vh; overflow-y: auto; padding: 10px 16px calc(14px + var(--sab)); color: #e8e2da; font: 400 calc(13px * var(--ts))/1.5 var(--font-ui); }
+.fig-x { position: absolute; top: calc(var(--sat) + 10px); right: 12px; width: 38px; height: 38px; border: 0; border-radius: var(--radius-btn); background: rgba(255,255,255,.12); color: #fff; display: grid; place-items: center; }
+.fig-x svg.li { width: 20px; height: 20px; }
+/* Jump list chip */
+.jump-back { position: fixed; left: 50%; bottom: calc(18px + var(--sab)); z-index: 40; transform: translate(-50%, 140%); opacity: 0; transition: transform .2s, opacity .2s;
+  display: inline-flex; align-items: center; gap: 6px; padding: 8px 14px; border-radius: var(--radius-btn); border: 1px solid var(--rim);
+  background: var(--surface); color: var(--text); font: 500 calc(13px * var(--ts)) var(--font-ui); box-shadow: var(--shadow); pointer-events: none; }
+.jump-back.show { transform: translate(-50%, 0); opacity: 1; pointer-events: auto; }
+.jump-back svg.flip { transform: scaleX(-1); }
+.orgview .cm-o-ell { color: var(--faint); cursor: pointer; }
+.orgview .cm-line.cm-o-h { cursor: pointer; }
+/* === /paper reading === */
 #edit, #doc { --bar-h: 0px; }
 #edit > .bar, #doc > .bar {
   position: absolute; left: 0; right: 0; top: 0; z-index: 6;

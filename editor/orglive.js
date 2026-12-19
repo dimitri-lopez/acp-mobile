@@ -253,7 +253,8 @@ class StarWidget extends WidgetType {
     el.className = 'cm-o-star';
     el.textContent = '◇';
     el.title = 'Fold';
-    el.addEventListener('mousedown', e => {
+    el.addEventListener('mousedown', e => { e.preventDefault(); e.stopPropagation(); });
+    el.addEventListener('click', e => {
       e.preventDefault(); e.stopPropagation();
       const pos = view.posAtDOM(el);
       toggleFoldAt(view, view.state.doc.lineAt(pos));
@@ -335,11 +336,23 @@ class CheckWidget extends WidgetType {
 }
 
 class ImageWidget extends WidgetType {
-  constructor(url, alt) { super(); this.url = url; this.alt = alt; }
-  eq(o) { return o.url === this.url; }
+  constructor(url, alt, caption) { super(); this.url = url; this.alt = alt; this.caption = caption || ''; }
+  eq(o) { return o.url === this.url && o.caption === this.caption; }
   toDOM(view) {
     const el = document.createElement('span');
-    el.className = 'cm-o-img';
+    el.className = 'cm-o-img' + (this.caption ? ' has-cap' : '');
+    const capHTML = this.caption ? previewHTML(this.caption, false) || esc(this.caption) : '';
+    el.addEventListener('click', e => {
+      if (e.target.tagName !== 'IMG') return;
+      e.preventDefault(); e.stopPropagation();
+      el.dispatchEvent(new CustomEvent('acp-figure', { bubbles: true, detail: { src: this.url, alt: this.alt, captionHTML: capHTML } }));
+    });
+    if (this.caption) {
+      const cap = document.createElement('span');
+      cap.className = 'cm-o-figcap';
+      cap.innerHTML = capHTML;
+      queueMicrotask(() => el.appendChild(cap));
+    }
     const img = document.createElement('img');
     img.alt = this.alt || '';
     img.decoding = 'async';
@@ -384,9 +397,10 @@ const folding = codeFolding({
   placeholderDOM(view, onclick) {
     const el = document.createElement('span');
     el.className = 'cm-o-ell';
-    el.textContent = ' ▼';
+    el.textContent = ' ⋯';
     el.setAttribute('aria-label', 'Unfold');
-    el.addEventListener('mousedown', e => { e.preventDefault(); onclick(e); });
+    el.addEventListener('mousedown', e => { e.preventDefault(); });
+    el.addEventListener('click', e => { e.preventDefault(); onclick(e); });
     return el;
   },
 });
@@ -400,7 +414,10 @@ const ORG_EMPH_RE = ORG_EMPH.map(([c, cls]) => [emphRe(c), cls]);
 
 // Protected spans (no emphasis inside): [regex, type]. Order = priority
 // when two candidates start at the same column.
+const CITE_ATOM = String.raw`\[\[?\s*cite(?:\/[\w/-]+)?:[^\]\n]+\]\]?|(?<![\w@\[])cite:@[\w][\w.:\/-]*[\w]`;
 const ORG_SPANS = [
+  [new RegExp(String.raw`(?:\^\{\s*)?(?:` + CITE_ATOM + String.raw`)(?:\s*(?:,|;|--|–)\s*(?:` + CITE_ATOM + String.raw`))*(?:\s*\})?`, 'g'), 'citegrp'],
+  [/<<([^<>\n]+)>>/g, 'target'],
   [/\\\((.+?)\\\)/g, 'math'],
   [/\\\[(.+?)\\\]/g, 'dmath'],
   [/\$\$(.+?)\$\$/g, 'dmath'],
@@ -491,7 +508,7 @@ function inline(text, base, out, opts) {
       case 'link': {
         const target = m[1], desc = m[2];
         const img = !desc && IMG_EXT.test(target.replace(/::.*$/, '')) ? resolveImg(opts, target) : null;
-        if (img) { out.push(Decoration.replace({ widget: new ImageWidget(img, target.replace(/^file:/, '')) }).range(a, b)); break; }
+        if (img) { out.push(Decoration.replace({ widget: new ImageWidget(img, target.replace(/^file:/, ''), opts.caption || '') }).range(a, b)); break; }
         if (desc && desc.length) {
           const da = a + 2 + target.length + 2;
           out.push(hide.range(a, da));
@@ -516,6 +533,15 @@ function inline(text, base, out, opts) {
       case 'date': out.push(mark('cm-o-date').range(a, b)); break;
       case 'idate': out.push(mark('cm-o-date cm-o-idate').range(a, b)); break;
       case 'cite': out.push(mark('cm-o-cite').range(a, b)); break;
+      case 'target': out.push(hide.range(a, b)); break;
+      case 'citegrp': {
+        const pi = opts.paper;
+        const keys = [...m[0].matchAll(CITE_KEY_RE)].map(k => k[1].replace(/[.,;]+$/, ''));
+        const items = keys.map(k => ({ key: k, n: pi ? pi.num.get(k) : null, text: pi && pi.refs.get(k) ? pi.refs.get(k).text : '' }));
+        const ranged = /\]\s*(--|–)\s*\[/.test(m[0]);
+        out.push(Decoration.replace({ widget: new CiteWidget(citeLabel(items.map(i => i.n), ranged), items) }).range(a, b));
+        break;
+      }
       case 'fn': out.push(mark('cm-o-fn').range(a, b)); break;
       case 'cookie': out.push(mark('cm-o-cookie').range(a, b)); break;
       case 'url': out.push(mark('cm-o-link', { 'data-href': m[0] }).range(a, b)); break;
@@ -577,6 +603,92 @@ function previewHTML(text, md) {
   return html + esc(text.slice(at));
 }
 
+// ------------------------------------------------------ paper structure
+// One cheap pass per document: the numbered '* References' list
+// ("N. <<key>> text"), citation numbers by first appearance when a key has
+// no reference entry, figure captions (a '#+caption:' block above an image
+// link, shown under the image instead) and property-drawer extents.
+const paperCache = new WeakMap();
+const CITE_KEY_RE = /@([\w][\w.:\/-]*[\w])/g;
+function paperInfo(doc) {
+  let p = paperCache.get(doc);
+  if (p) return p;
+  p = { refs: new Map(), num: new Map(), capFor: new Map(), capLines: new Set(), drawer: new Map() };
+  const n = doc.lines;
+  let next = 1, capStart = 0, capText = [], dStart = 0;
+  for (let i = 1; i <= n; i++) {
+    const t = doc.line(i).text;
+    const rm = /^\s*(\d+)[.)]\s+<<([^<>]+)>>\s*(.*)$/.exec(t);
+    if (rm) { p.refs.set(rm[2], { n: +rm[1], text: rm[3] }); continue; }
+    // drawers: :PROPERTIES: … :END:
+    if (/^\s*:[A-Za-z_]+:\s*$/.test(t) && !dStart && !/^\s*:END:\s*$/i.test(t)) dStart = i;
+    else if (dStart && /^\s*:END:\s*$/i.test(t)) { for (let j = dStart; j <= i; j++) p.drawer.set(j, [dStart, i]); dStart = 0; }
+    else if (dStart && !/^\s*:[^:\s]+:/.test(t)) dStart = 0;
+    // captions
+    const cm = /^\s*#\+caption:\s*(.*)$/i.exec(t);
+    if (cm) { capStart = i; capText = [cm[1]]; continue; }
+    if (capStart) {
+      if (/^\s*\[\[[^\]]+\]\]\s*$/.test(t)) {
+        for (let j = capStart; j < i; j++) p.capLines.add(j);
+        p.capFor.set(i, capText.join(' ').replace(/\\\\\s*/g, ' — ').replace(/\s+/g, ' ').trim());
+        capStart = 0; continue;
+      }
+      if (/^\s*<<[^<>]+>>\s*$/.test(t) || /^\s*#\+/.test(t)) continue;
+      if (!t.trim()) { capStart = 0; continue; }
+      capText.push(t.trim());
+    }
+  }
+  // number keys cited before any reference list exists (first appearance)
+  const text = doc.toString();
+  const seen = new Set();
+  for (const m of text.matchAll(/cite(?:\/[\w/-]+)?:([^\]\n]+)/g)) for (const k of m[1].matchAll(CITE_KEY_RE)) {
+    const key = k[1].replace(/[.,;]+$/, '');
+    if (seen.has(key)) continue;
+    seen.add(key);
+    if (!p.refs.has(key)) p.num.set(key, next++);
+  }
+  if (p.refs.size) { p.num.clear(); for (const [k, r] of p.refs) p.num.set(k, r.n); let mx = Math.max(...[...p.refs.values()].map(r => r.n)); for (const k of seen) if (!p.num.has(k)) p.num.set(k, ++mx); }
+  paperCache.set(doc, p);
+  return p;
+}
+
+// Captions are shown as plain text (+ math): citations become [n], org
+// emphasis markers and links lose their syntax.
+function captionText(s, pi) {
+  s = s.replace(ORG_SPANS[0][0], g => {
+    const keys = [...g.matchAll(CITE_KEY_RE)].map(k => k[1].replace(/[.,;]+$/, ''));
+    return citeLabel(keys.map(k => pi.num.get(k)), /\]\s*(--|–)\s*\[/.test(g));
+  });
+  s = s.replace(/\[\[[^\]]+\]\[([^\]]*)\]\]/g, '$1').replace(/\[\[([^\]]+)\]\]/g, '$1');
+  // emphasis outside math
+  return s.split(/(\\\(.*?\\\))/).map((part, i) => i % 2 ? part : part.replace(/(^|[\s(])([*/_+])([^\s*/_+](?:[^*/_+]*?[^\s*/_+])?)\2(?=[\s.,;:)]|$)/g, '$1$3')).join('');
+}
+
+// cite cluster → "[1,2]" / "[1–5]" superscript; tap emits 'acp-cite'.
+function citeLabel(nums, ranged) {
+  const ns = nums.filter(x => x != null);
+  if (!ns.length) return '[?]';
+  if (ranged && ns.length === 2 && ns[1] > ns[0]) return '[' + ns[0] + '–' + ns[1] + ']';
+  return '[' + ns.join(',') + ']';
+}
+class CiteWidget extends WidgetType {
+  constructor(label, items) { super(); this.label = label; this.items = items; }
+  eq(o) { return o.label === this.label; }
+  toDOM() {
+    const el = document.createElement('sup');
+    el.className = 'cm-o-citen';
+    el.textContent = this.label;
+    const fire = e => {
+      e.preventDefault(); e.stopPropagation();
+      el.dispatchEvent(new CustomEvent('acp-cite', { bubbles: true, detail: { items: this.items } }));
+    };
+    el.addEventListener('click', fire);
+    el.addEventListener('mousedown', e => { e.preventDefault(); e.stopPropagation(); });
+    return el;
+  }
+  ignoreEvent() { return true; }
+}
+
 // ---------------------------------------------------------- line decorator
 
 const LIST_ORG = /^(\s*)([-+]|\*(?=\s)|\d+[.)])(\s+)(\[[ xX-]\](?=\s|$))?/;
@@ -597,7 +709,11 @@ function decorateLine(line, inf, raw, out, opts) {
   if (raw) cls += ' cm-o-raw';
   // Metadata keyword lines (#+startup:, #+source:, #+filetags:, #+provenance: …)
   // are hidden unless the caret is on them; #+title: and #+date: stay.
-  const hideMeta = !md && (k === K.KEY || k === K.FILETAGS) && !/^\s*#\+begin_/i.test(text);
+  const pi = opts.paper;
+  const dr = pi && !md ? pi.drawer.get(n) : null;
+  const drawerOpen = dr && opts.rawSet && [...Array(dr[1] - dr[0] + 1).keys()].some(o => isRaw(opts.rawSet, dr[0] + o));
+  const hideLine = !md && pi && !raw && ((pi.capLines.has(n)) || (dr && !drawerOpen) || /^\s*<<[^<>]+>>\s*$/.test(text));
+  const hideMeta = (!md && (k === K.KEY || k === K.FILETAGS) && !/^\s*#\+begin_/i.test(text) && !/^\s*#\+caption:/i.test(text)) || hideLine;
   if (hideMeta && !raw) {
     out.push(lineDeco('cm-o-hidden', 0, 0).range(from));
     if (line.to > from) out.push(hide.range(from, line.to));
@@ -730,13 +846,19 @@ function decorateLine(line, inf, raw, out, opts) {
 function buildDecorations(view) {
   const st = view.state, inf = info(st), raw = st.field(rawField), opts = st.facet(liveOptions);
   if (!inf) return Decoration.none;
+  const pi = opts.md ? null : paperInfo(st.doc);
+  const lopts = Object.assign({}, opts, { paper: pi, rawSet: raw });
   const out = [];
   let last = 0;
   for (const { from, to } of view.visibleRanges) {
     let line = st.doc.lineAt(from);
     for (;;) {
       if (line.number > last) {
-        try { decorateLine(line, inf, isRaw(raw, line.number), out, opts); } catch (e) { reportError(e); /* a bad line must not blank the view */ }
+        try {
+          let cap = pi && pi.capFor.get(line.number);
+          if (cap) cap = captionText(cap, pi);
+          decorateLine(line, inf, isRaw(raw, line.number), out, cap ? Object.assign({}, lopts, { caption: cap }) : lopts);
+        } catch (e) { reportError(e); /* a bad line must not blank the view */ }
         last = line.number;
       }
       if (line.to >= to || line.number >= st.doc.lines) break;
@@ -852,6 +974,14 @@ export function revealPos(view, pos) {
 // nor opens the keyboard. onLink(target) is the app's handler.
 function linkHandler(onLink) {
   return EditorView.domEventHandlers({
+    // Reading (read-only): a tap on a heading folds or unfolds its section.
+    click(e, view) {
+      if (!view.state.readOnly) return false;
+      const ln = e.target.closest && e.target.closest('.cm-line.cm-o-h');
+      if (!ln || e.target.closest('.cm-o-link, .cm-o-citen')) return false;
+      const pos = view.posAtDOM(ln);
+      return toggleFoldAt(view, view.state.doc.lineAt(pos));
+    },
     mousedown(e, view) {
       const a = e.target.closest && e.target.closest('.cm-o-link');
       if (!a || e.button !== 0) return false;

@@ -98,6 +98,27 @@ function create(parent, opts) {
       return true;
     },
     rerender: () => view.dispatch({ effects: forceRender.of(null) }),
+    // Reading position helpers for the jump list and breadcrumbs.
+    topPos() {
+      const r = view.scrollDOM.getBoundingClientRect(), c = view.contentDOM.getBoundingClientRect();
+      const blk = view.lineBlockAtHeight(Math.max(0, r.top - c.top + 8));
+      return blk ? blk.from : 0;
+    },
+    scrollToPos(pos) {
+      pos = Math.max(0, Math.min(pos, view.state.doc.length));
+      view.dispatch({ effects: EditorView.scrollIntoView(pos, { y: 'start', yMargin: 8 }) });
+    },
+    // Heading trail at pos: [{title, pos, level}], outermost first.
+    crumbs(pos) {
+      const hs = headings(view.state);
+      const trail = [];
+      for (const h of hs) {
+        if (h.pos > pos) break;
+        while (trail.length && trail[trail.length - 1].level >= h.level) trail.pop();
+        trail.push(h);
+      }
+      return trail;
+    },
     destroy: () => view.destroy(),
   };
 }

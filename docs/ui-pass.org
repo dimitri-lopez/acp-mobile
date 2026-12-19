@@ -112,6 +112,27 @@ From markup [[file:~/Dropbox/agent-markup/2026-12-18-235058.org][2026-12-18 23:5
 - Said (pin 2 of 23:53, on the "Home" title): "I feel like more and more this will become my compute interface, my 'emacs' for my phone, so this becomes the agent-shell hub".
 - Reads as: Home is the front page of the vps Emacs daemon's agent-shell sessions, not a dashboard of one app. Consequences to weigh in later passes: the title (Home → something like "Shells", or the device/daemon name), every action routed through agent-shell (already true for send/resume/new), and room on Home for non-agent Emacs things later (capture, agenda, buffers).
 
+* Paper reading (next batch; worker blocked on the NEU login)
+From markups 2026-12-19 12:10, 12:13, 12:14 on parag2021-epifilter/paper.org.
+** TODO Broken inline math in 4 converted papers (/R/_{s}, *q*_{s}, "I 1 t")
+** TODO Numbered citations [3] with a tap-to-open reference card; References section per paper
+** TODO Tap a figure for a full-screen view (pinch-zoom, swipe down to close)
+** TODO Caption right under its figure
+** TODO Hide <<target>> anchors
+** TODO Hide property drawers unless the caret is inside
+** TODO Jump list: "Back to where you were" chip after a jump; edge-swipe pops it first
+** TODO No indentation under headings; breadcrumb trail at the top
+- Said (markup 2026-12-19 12:15): "no need to have things indented, not enough room to show details with indentation. Maybe at the top we have a trail of where we are in the paper? Crumbs? Could act as a navigation as well".
+- Default: body text starts at the same left edge at every heading depth (org-indent off in read mode; headings keep their size and colour to show depth). A thin crumb row under the header, e.g. "Methods › Renewal models", updates as you scroll; tap a crumb to jump to that heading (a jump, so it goes on the jump list); long-press opens the outline.
+** TODO Foldable headings in read mode: tap ◇ or the heading; ▸ + "…" when folded; folds remembered per doc; Fold all / Unfold all in ⋯
+
+* Reading with an agent and annotations (design first)
+From markup 2026-12-19 12:18 on parag2021-epifilter/card.org.
+- Said: "a floating icon for access to an agent so I can ask questions"; "we should be able to mark up the cards as well?"; "something similar to org-noter or perhaps we make use of org-remark so I can annotate things? Is that possible".
+** TODO Ask-the-paper button: floating agent icon in read mode; opens a chat seeded with the paper path + current heading/selection
+** TODO Content markup on papers and cards (highlight + note), separate from UI markup
+** TODO Annotation storage: org-remark-compatible notes file, so Emacs sees the same highlights
+
 * Parked ideas (not in this pass)
 ** Reports from the notes search (RAG)
 - Said (pin 3 of 23:36, on the ⋯ button): "If we could get a similar reports feature using our rag setup or maybe we park that idea for the future".

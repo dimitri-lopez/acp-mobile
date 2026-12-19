@@ -1744,7 +1744,9 @@
   // Right-edge swipe inwards = Back (Boox style): closes an open sheet, else
   // goes back one view; does nothing on the dashboard.
   if (window.Gestures && Gestures.edgeBack) Gestures.edgeBack(() => {
-    if (openSheetId) closeSheet();
+    if ($('fig-view') && $('fig-view').classList.contains('show')) closeFigure();
+    else if (openSheetId) closeSheet();
+    else if (state.view === 'edit' && popJump()) { /* back to the reading spot */ }
     else if (state.view !== 'dash') history.back();
   });
 
@@ -2371,8 +2373,134 @@
   function jumpEdit(anchor) {
     if (!edit.cm) return;
     rp.armed = true; rp.userMoved = true; // a deliberate move: remember it
-    if (!edit.cm.jump(anchor)) toast('Heading not found: ' + anchor);
+    const from = editScrollTop();
+    if (!edit.cm.jump(anchor)) { toast('Heading not found: ' + anchor); return; }
+    pushJump(from);
   }
+
+  // ----- jump list (evil's C-o): every in-document jump remembers where you
+  // were; a chip offers the way back, and the right-edge swipe pops it first.
+  const jumps = { stack: [], path: null, timer: null };
+  function editScrollTop() { return edit.cm && edit.cm.view ? edit.cm.view.scrollDOM.scrollTop : null; }
+  function pushJump(pos) {
+    if (pos == null || !edit.cm) return;
+    if (jumps.path !== edit.path) { jumps.stack = []; jumps.path = edit.path; }
+    jumps.stack.push(pos);
+    if (jumps.stack.length > 30) jumps.stack.shift();
+    showJumpChip();
+  }
+  function popJump() {
+    if (!edit.cm || jumps.path !== edit.path || !jumps.stack.length) return false;
+    const top = jumps.stack.pop();
+    rp.armed = true; rp.userMoved = true;
+    edit.cm.view.scrollDOM.scrollTop = top;
+    if (jumps.stack.length) showJumpChip(); else hideJumpChip();
+    return true;
+  }
+  function jumpChip() {
+    let c = $('jump-back');
+    if (!c) {
+      c = el('button', 'jump-back');
+      c.id = 'jump-back'; c.type = 'button';
+      c.innerHTML = svgIcon('right', 'flip') + '<span>Back to where you were</span>';
+      c.addEventListener('click', () => popJump());
+      document.body.appendChild(c);
+    }
+    return c;
+  }
+  function showJumpChip() {
+    const c = jumpChip();
+    c.classList.add('show');
+    clearTimeout(jumps.timer);
+    jumps.timer = setTimeout(hideJumpChip, 7000);
+  }
+  function hideJumpChip() { const c = $('jump-back'); if (c) c.classList.remove('show'); }
+
+  // ----- breadcrumbs: the heading trail at the top of the screen; tap jumps.
+  let crumbRaf = 0;
+  function updateCrumbs() {
+    crumbRaf = 0;
+    const bar = $('edit-crumbs');
+    if (!bar || !edit.cm || !edit.cm.crumbs) return;
+    const hdr = $('edit').querySelector(':scope > .bar');
+    if (hdr) $('edit').style.setProperty('--hdr-h', hdr.offsetHeight + 'px');
+    const trail = edit.cm.crumbs(edit.cm.topPos());
+    const key = trail.map(t => t.pos).join(',');
+    if (bar.dataset.key === key) return;
+    bar.dataset.key = key;
+    bar.textContent = '';
+    bar.hidden = !trail.length;
+    trail.forEach((t, i) => {
+      if (i) bar.appendChild(el('span', 'crumb-sep', '›'));
+      const b = el('button', 'crumb');
+      b.type = 'button';
+      b.textContent = t.title;
+      b.addEventListener('click', () => { const from = editScrollTop(); edit.cm.jump(t.pos); pushJump(from); });
+      b.addEventListener('contextmenu', e => { e.preventDefault(); openEditToc(); });
+      bar.appendChild(b);
+    });
+  }
+  function crumbsOnScroll() { if (!crumbRaf) crumbRaf = requestAnimationFrame(updateCrumbs); }
+
+  // ----- citation card and full-screen figure (events from the org view)
+  $('edit-host').addEventListener('acp-cite', e => {
+    const items = (e.detail && e.detail.items) || [];
+    const rows = items.map(it => {
+      const doi = /\[\[(https?:\/\/[^\]]+)\]\[[^\]]*\]\]/.exec(it.text || '');
+      const txt = (it.text || it.key).replace(/\[\[[^\]]+\]\[([^\]]*)\]\]/g, '').replace(/\/([^/]+)\//g, '$1').trim();
+      return { html: '<div class="ref-card"><div class="ref-n">' + (it.n != null ? '[' + it.n + ']' : '') + '</div><div class="ref-t">' +
+        (window.AcpMd && AcpMd.renderMathInText ? esc(txt) : esc(txt)) +
+        (doi ? '<a class="ref-doi" href="' + esc(doi[1]) + '" target="_blank" rel="noopener">' + svgIcon('ext') + ' ' + esc(doi[1].replace(/^https?:\/\/(dx\.)?doi\.org\//, 'doi:')) + '</a>' : '') +
+        '</div></div>' };
+    });
+    menuRows(items.length > 1 ? 'References' : 'Reference', rows.length ? rows : [{ html: '<div class="ref-card">No reference list in this file.</div>' }]);
+  });
+  $('edit-host').addEventListener('acp-figure', e => openFigure(e.detail || {}));
+  function openFigure(d) {
+    let v = $('fig-view');
+    if (!v) {
+      v = el('div', 'fig-view');
+      v.id = 'fig-view';
+      v.innerHTML = '<div class="fig-stage"><img alt=""></div><div class="fig-cap"></div><button type="button" class="fig-x" aria-label="Close">' + svgIcon('x') + '</button>';
+      document.body.appendChild(v);
+      const img = v.querySelector('img'), stage = v.querySelector('.fig-stage');
+      const z = { s: 1, x: 0, y: 0, pts: new Map(), d0: 0, s0: 1, x0: 0, y0: 0, sy: 0 };
+      const apply = () => { img.style.transform = 'translate(' + z.x + 'px,' + z.y + 'px) scale(' + z.s + ')'; };
+      v._reset = () => { Object.assign(z, { s: 1, x: 0, y: 0 }); z.pts.clear(); apply(); };
+      stage.addEventListener('pointerdown', e => { stage.setPointerCapture(e.pointerId); z.pts.set(e.pointerId, { x: e.clientX, y: e.clientY }); z.sy = e.clientY;
+        if (z.pts.size === 2) { const [a, b] = [...z.pts.values()]; z.d0 = Math.hypot(a.x - b.x, a.y - b.y); z.s0 = z.s; }
+        z.x0 = z.x; z.y0 = z.y; z.px = e.clientX; z.py = e.clientY; });
+      stage.addEventListener('pointermove', e => {
+        if (!z.pts.has(e.pointerId)) return;
+        z.pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        if (z.pts.size === 2) { const [a, b] = [...z.pts.values()]; z.s = Math.max(1, Math.min(6, z.s0 * Math.hypot(a.x - b.x, a.y - b.y) / (z.d0 || 1))); }
+        else if (z.s > 1) { z.x = z.x0 + e.clientX - z.px; z.y = z.y0 + e.clientY - z.py; }
+        apply();
+      });
+      const up = e => {
+        z.pts.delete(e.pointerId);
+        if (z.s <= 1.02 && e.clientY - z.sy > 90) { closeFigure(); return; } // swipe down closes
+        if (z.s <= 1.02) { z.x = z.y = 0; z.s = 1; apply(); }
+        z.x0 = z.x; z.y0 = z.y;
+      };
+      stage.addEventListener('pointerup', up); stage.addEventListener('pointercancel', up);
+      stage.addEventListener('dblclick', () => { z.s = z.s > 1 ? 1 : 2.5; z.x = z.y = 0; apply(); });
+      v.querySelector('.fig-x').addEventListener('click', closeFigure);
+    }
+    v._reset();
+    v.querySelector('img').src = d.src || '';
+    v.querySelector('.fig-cap').innerHTML = d.captionHTML || '';
+    v.classList.add('show');
+    history.pushState(Object.assign({}, history.state, { figure: true }), '');
+  }
+  function closeFigure() {
+    const v = $('fig-view');
+    if (!v || !v.classList.contains('show')) return false;
+    v.classList.remove('show');
+    if (history.state && history.state.figure) history.back();
+    return true;
+  }
+  window.addEventListener('popstate', () => { const v = $('fig-view'); if (v && v.classList.contains('show') && !(history.state && history.state.figure)) v.classList.remove('show'); });
   // Taps on links in the org view: web links open outside, .org/.md links
   // open here (with ::*Heading / #anchor), internal links jump.
   function onEditLink(target) {
@@ -2685,7 +2813,7 @@
       const b = el('button', 'row toc-row');
       b.style.setProperty('--lvl', Math.max(0, h.level - 1));
       b.innerHTML = (h.kw ? '<span class="toc-kw ' + esc(h.kw) + '">' + esc(h.kw) + '</span>' : '') + '<span class="lbl">' + esc(h.title.trim()) + '</span>';
-      b.addEventListener('click', () => { closeSheet(); rp.armed = true; rp.userMoved = true; setTimeout(() => edit.cm && edit.cm.jump(h.pos), 60); });
+      b.addEventListener('click', () => { closeSheet(); rp.armed = true; rp.userMoved = true; setTimeout(() => { if (!edit.cm) return; const from = editScrollTop(); edit.cm.jump(h.pos); pushJump(from); }, 60); });
       list.appendChild(b);
     }
     if (!list.childNodes.length) list.appendChild(el('div', 'empty', 'No headings'));
@@ -2782,6 +2910,7 @@
   function attachEditAutoHide(cm) {
     if (!cm) return;
     if (cm.view && cm.view.scrollDOM) bindAutoHide('edit', cm.view.scrollDOM);
+    if (cm.view && cm.view.scrollDOM) { cm.view.scrollDOM.addEventListener("scroll", crumbsOnScroll, { passive: true }); setTimeout(updateCrumbs, 300); }
     else { const ta = $('edit-host').querySelector('.edit-fallback'); if (ta) bindAutoHide('edit', ta); }
   }
   bindAutoHide('doc', $('doc-scroll'));
