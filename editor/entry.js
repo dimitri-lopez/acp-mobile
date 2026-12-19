@@ -15,7 +15,7 @@ import { snippets, SNIPPETS } from './snippets.js';
 const theme = EditorView.theme({
   '&': { height: '100%', backgroundColor: 'var(--ed-bg)', color: 'var(--ed-text)' },
   '.cm-scroller': { fontFamily: 'var(--ed-font)', fontSize: 'var(--ed-size)', lineHeight: '1.6', overscrollBehavior: 'contain' },
-  '.cm-content': { padding: '10px 0 45vh', caretColor: 'var(--ed-caret)' },
+  '.cm-content': { padding: 'calc(var(--bar-h, 56px) + 6px) 0 45vh', caretColor: 'var(--ed-caret)' },
   '.cm-line': { padding: '0 var(--ed-pad)' },
   '&.cm-focused': { outline: 'none' },
   '.cm-cursor, .cm-dropCursor': { borderLeftColor: 'var(--ed-caret)', borderLeftWidth: '2px' },
@@ -45,7 +45,7 @@ function create(parent, opts) {
       // Class on .cm-editor via the facet: CodeMirror rewrites the class
       // attribute on focus, so a classList.add would be lost.
       EditorView.editorAttributes.of({ class: 'orgview ' + (md ? 'orgview-md' : 'orgview-org') }),
-      orgLive({ md, resolveImage: t => (opts.resolveImage ? opts.resolveImage(t, path) : null), onLink: t => opts.onLink && opts.onLink(t, path) }),
+      orgLive({ md, resolveImage: t => (opts.resolveImage ? opts.resolveImage(t, path) : null), onLink: t => opts.onLink && opts.onLink(t, path), onAbout: () => opts.onAbout && opts.onAbout(path) }),
       snippets({ md, isMathLine, isVerbatimLine, onExpand: opts.onSnippet }),
     ];
   };

@@ -3,8 +3,10 @@ package main
 import (
 	"bytes"
 	"crypto/rand"
+	"crypto/sha256"
 	"embed"
 	"encoding/base64"
+	"encoding/hex"
 	"fmt"
 	"io/fs"
 	"net/http"
@@ -64,7 +66,23 @@ func serveIndex(w http.ResponseWriter, r *http.Request) {
 		html = devIndex()
 		w.Header().Set("Cache-Control", "no-store")
 	}
-	w.Write(bytes.ReplaceAll(html, []byte("__CSP_NONCE__"), []byte(nonce)))
+	html = bytes.ReplaceAll(html, []byte("__CSP_NONCE__"), []byte(nonce))
+	html = bytes.ReplaceAll(html, []byte("__EDITOR_VERSION__"), []byte(editorVersion()))
+	w.Write(html)
+}
+
+// editorVersion is a short content hash of the editor bundle (editor/*.js
+// built by scripts/build-editor.sh). The app loads the bundle with ?v=<hash>,
+// so a phone with a stale cached copy (the service worker, the HTTP cache)
+// fetches the new one as soon as the build changes, and markup reports carry
+// the version that actually ran.
+func editorVersion() string {
+	b, err := fs.ReadFile(webFS, "vendor/codemirror.bundle.js")
+	if err != nil {
+		return "none"
+	}
+	h := sha256.Sum256(b)
+	return hex.EncodeToString(h[:5])
 }
 
 // isPublicAsset reports paths served without the auth cookie: the web app

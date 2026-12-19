@@ -75,6 +75,7 @@
 
   function showView(name) {
     for (const v of VIEWS) $(v).classList.toggle('active', v === name);
+    if (name === 'edit' || name === 'doc') $(name).classList.remove('bar-hidden');
     state.view = name;
   }
 
@@ -343,6 +344,13 @@
     list.textContent = '';
     for (const r of rows) {
       if (!r) continue;
+      if (r.html) {
+        const d = el('div', r.cls || '');
+        d.innerHTML = r.html;
+        if (r.mount) r.mount(d);
+        list.appendChild(d);
+        continue;
+      }
       const b = el('button', 'row' + (r.danger ? ' danger' : ''));
       b.innerHTML = '<span class="ico">' + esc(r.ico || '') + '</span><span class="lbl">' + esc(r.label) +
         (r.sub ? '<small>' + esc(r.sub) + '</small>' : '') + '</span>' + (r.val ? '<span class="val">' + esc(r.val) + '</span>' : '');
@@ -982,21 +990,15 @@
     if (!chat.replaying) setConn(wsOpen() ? (v ? 'busy' : 'ok') : 'err');
     renderTyping();
   }
-  function setConn(cls) { $('conn-dot').className = 'conn-dot ' + cls; updateChatSub(); }
+  function setConn(cls) { chat.conn = cls; updateChatSub(); }
 
+  // The header is one row: back · title · context % · ⋯. Status words, the
+  // agent avatar, project/agent names and cost live in ⋯ and the usage sheet;
+  // the working state is the thin progress line under the bar.
   function updateChatSub() {
-    const s = sessions.find(x => x.pid === chat.pid);
-    const parts = [];
-    if (chat.ws && chat.ws.readyState === 3) parts.push('disconnected');
-    else if (chat.replaying && !chat.snapShown) parts.push('connecting…');
-    else if (chat.busy) parts.push('working');
-    const proj = s ? s.project : chat.cwd ? chat.cwd.split('/').pop() : '';
-    if (proj) parts.push(proj);
     const agent = chat.bufferName ? chat.bufferName.replace(/ @ .*$/, '') : chat.agentName;
-    if (agent) parts.push(agent);
-    $('chat-sub').textContent = parts.join(' · ');
-    $('chat-blob').textContent = initials(agent || chat.title || '');
-    $('prompt').placeholder = agent ? 'Message ' + agent + '…' : 'Message';
+    const ph = agent ? 'Message ' + agent + '…' : 'Message';
+    $('prompt').placeholder = chat.conn === 'err' && !chat.busy ? ph + ' (offline)' : ph;
     updateModelChip();
   }
 
@@ -1004,27 +1006,34 @@
   function modelOption() {
     return chat.config.find(o => o.type === 'select' && o.options && /model/i.test((o.id || '') + ' ' + (o.name || '')));
   }
-  function updateModelChip() {
+  function modelLabel() {
     const opt = modelOption();
-    let name = '';
-    if (opt) { const cur = opt.options.find(o => o.value === opt.currentValue); name = cur ? cur.name : opt.currentValue; }
-    else if (chat.modes.length) { const cur = chat.modes.find(m => m.id === chat.mode); name = cur ? cur.name : chat.mode; }
-    else name = chat.agentName;
-    $('model-name').textContent = name || '';
-    $('model-chip').hidden = !name;
+    if (opt) { const cur = opt.options.find(o => o.value === opt.currentValue); return cur ? cur.name : opt.currentValue; }
+    if (chat.modes.length) { const cur = chat.modes.find(m => m.id === chat.mode); return cur ? cur.name : chat.mode; }
+    return chat.agentName || '';
   }
-  $('model-chip').addEventListener('click', () => {
-    const opt = modelOption();
-    if (!opt) { chatMenu(); return; }
+  function modeLabel() {
+    if (!chat.modes.length) return '';
+    const cur = chat.modes.find(m => m.id === chat.mode);
+    return cur ? cur.name : chat.mode;
+  }
+  // The model and mode pickers now live in the ⋯ menu's compact row.
+  function updateModelChip() { }
+  function pickModel(opt) {
     pickFrom(opt.name || 'Model', opt.options.map(o => ({ label: o.name, value: o.value, on: o.value === opt.currentValue })), v => {
       wsSend({ jsonrpc: '2.0', id: nextId++, method: 'session/set_config_option', params: { sessionId: chat.sessionId, configId: opt.id, value: v } });
       opt.currentValue = v;
-      updateModelChip();
     });
-  });
+  }
+  function pickMode() {
+    pickFrom('Mode', chat.modes.map(m => ({ label: m.name, value: m.id, on: m.id === chat.mode })), v => {
+      wsSend({ jsonrpc: '2.0', id: nextId++, method: 'session/set_mode', params: { sessionId: chat.sessionId, modeId: v } });
+      chat.mode = v;
+    });
+  }
 
-  // Tap the chat title to rename the session (Hermes keeps the title).
-  $('chat-title').addEventListener('click', async () => {
+  // Tap the chat title (or Rename in ⋯) to rename the session (Hermes keeps the title).
+  async function renameChat() {
     const id = chat.sessionId;
     if (!id || !/^(\d{8}_\d{6}_[0-9a-f]+|local-[0-9a-f]+)$/.test(id)) { toast('Only Hermes sessions can be renamed', true); return; }
     const t = prompt('Session title', chat.title || '');
@@ -1035,7 +1044,8 @@
       const s = sessions.find(x => x.pid === chat.pid); if (s) s.sessionTitle = r.title;
       updateChatChrome(); toast('Renamed');
     } catch (e) { toast('Rename failed: ' + e.message, true); }
-  });
+  }
+  $('chat-title').addEventListener('click', renameChat);
 
   function updateChatChrome() {
     if (!chat.pid) return;
@@ -1821,27 +1831,24 @@
   function chatMenu() {
     const s = sessions.find(x => x.pid === chat.pid) || { pid: chat.pid, bufferName: chat.bufferName, cwd: chat.cwd };
     const rows = [];
-    if (chat.modes.length) {
-      const cur = chat.modes.find(m => m.id === chat.mode);
-      rows.push({ ico: '◇', label: 'Mode', val: cur ? cur.name : chat.mode, act: () => pickFrom('Mode', chat.modes.map(m => ({ label: m.name, value: m.id, on: m.id === chat.mode })), v => {
-        wsSend({ jsonrpc: '2.0', id: nextId++, method: 'session/set_mode', params: { sessionId: chat.sessionId, modeId: v } });
-        chat.mode = v;
-        updateModelChip();
-      }) });
-    }
-    for (const opt of chat.config) {
-      if (opt.type !== 'select' || !opt.options) continue;
-      const cur = opt.options.find(o => o.value === opt.currentValue);
-      rows.push({ ico: '⚙', label: opt.name || opt.id, val: cur ? cur.name : opt.currentValue, act: () => pickFrom(opt.name || opt.id, opt.options.map(o => ({ label: o.name, value: o.value, on: o.value === opt.currentValue })), v => {
-        wsSend({ jsonrpc: '2.0', id: nextId++, method: 'session/set_config_option', params: { sessionId: chat.sessionId, configId: opt.id, value: v } });
-        opt.currentValue = v;
-        updateModelChip();
-      }) });
-    }
-    if (chat.usage && chat.usage.size) rows.push({ ico: '◔', label: 'Context', val: Math.round(chat.usage.used / 1000) + 'k / ' + Math.round(chat.usage.size / 1000) + 'k', act() {} });
+    // Model and mode: one compact row of two chips (replaces the old
+    // overlapping "Model" label rows).
+    const opt = modelOption();
+    const mm = [];
+    if (opt) mm.push('<button type="button" class="mm-chip' + (opt.name ? '' : ' on') + '" data-mm="model"><i>✷</i><span>' + esc(modelLabel()) + '</span></button>');
+    else if (chat.agentName) mm.push('<span class="mm-chip plain"><i>✷</i><span>' + esc(chat.agentName) + '</span></span>');
+    if (chat.modes.length) mm.push('<button type="button" class="mm-chip" data-mm="mode"><i>◇</i><span>' + esc(modeLabel()) + '</span></button>');
+    if (mm.length) rows.push({ html: mm.join(''), cls: 'mm-row', mount: d => {
+      const bm = d.querySelector('[data-mm="model"]');
+      if (bm) bm.addEventListener('click', () => { closeSheetNow(); pickModel(opt); });
+      const bd = d.querySelector('[data-mm="mode"]');
+      if (bd) bd.addEventListener('click', () => { closeSheetNow(); pickMode(); });
+    } });
     rows.push({ ico: '▤', label: 'Browse files', sub: shortPath(chat.cwd), act: () => openFiles(chat.cwd) });
     rows.push({ ico: '❏', label: 'Reports', act: () => navigate({ view: 'reports' }) });
     rows.push({ ico: '+', label: 'New agent here', sub: shortPath(chat.cwd), act: () => openNewAgent(chat.cwd) });
+    rows.push({ ico: '✎', label: 'Rename session', act: renameChat });
+    rows.push({ ico: '⚑', label: 'Quick capture', act: openCapture });
     rows.push({ ico: '✐', label: 'Mark up', sub: 'pin and draw on this screen, send it to an agent', act: startMarkup });
     rows.push({ ico: '↻', label: 'Reconnect', act: () => { const pid = chat.pid; disconnectChat(); openChat(pid); } });
     if (s.bufferName) rows.push({ ico: '✕', label: 'Close session', sub: s.bufferName, danger: true, act: () => killSession(s) });
@@ -1880,7 +1887,7 @@
     } finally { btn.disabled = false; }
   }
   $('capture-submit').addEventListener('click', submitCapture);
-  for (const id of ['dash-capture', 'dock-capture', 'chat-capture', 'reports-capture', 'read-capture', 'doc-capture']) $(id).addEventListener('click', openCapture);
+  for (const id of ['dash-capture', 'dock-capture', 'reports-capture', 'read-capture']) if ($(id)) $(id).addEventListener('click', openCapture);
 
   // ----------------------------------------------------------- new agent
 
@@ -2038,8 +2045,8 @@
     const body = $('doc-body');
     const name = path.split('/').pop();
     $('doc-title').textContent = name;
-    $('doc-sub').textContent = shortPath(path.replace(/\/[^/]+$/, ''));
     document.title = name;
+    $('doc').classList.remove('bar-hidden');
     body.className = 'md';
     body._mdBlocks = null;
     body.innerHTML = '<div class="doc-loading">Rendering…</div>';
@@ -2050,6 +2057,7 @@
       docState.dir = r.path.replace(/\/[^/]+$/, '');
       docState.real = r.path;
       if (r.title) { $('doc-title').textContent = r.title; document.title = r.title; }
+      syncBarH('doc');
       if (r.markdown !== undefined) {
         body.textContent = '';
         body._mdBlocks = null;
@@ -2136,12 +2144,16 @@
 
   const edit = { path: null, real: null, version: null, saved: '', cm: null, dirty: false, saving: false, conflict: null };
   let editorLib = null;
+  // The bundle URL carries the server's content-hash stamp (?v=…), so a
+  // phone that cached an old copy (service worker or HTTP cache) fetches
+  // the new one as soon as the build changes; markup reports record it.
   function loadEditorLib() {
     if (window.AcpEditor) return Promise.resolve();
     if (!editorLib) {
       editorLib = new Promise((resolve, reject) => {
         const s = document.createElement('script');
-        s.src = 'static/vendor/codemirror.bundle.js';
+        const v = window.ACP_EDITOR_V;
+        s.src = 'static/vendor/codemirror.bundle.js' + (v ? '?v=' + encodeURIComponent(v) : '');
         s.onload = resolve;
         s.onerror = () => { editorLib = null; reject(new Error('editor failed to load')); };
         document.head.appendChild(s);
@@ -2222,10 +2234,79 @@
     host.appendChild(d);
   }
 
+  // Header: back · title · ⋯; Save appears only while there are unsaved edits.
+  function syncEditChrome() {
+    const showSave = edit.dirty && !edit.readOnly && !edit.reading;
+    $('edit-save').hidden = !showSave;
+    $('edit-save').disabled = !edit.dirty || edit.saving;
+    $('edit-title').classList.toggle('dirty', edit.dirty);
+  }
   function setDirty(v) {
     edit.dirty = v;
-    $('edit-title').classList.toggle('dirty', v);
-    $('edit-save').disabled = !v || edit.saving;
+    syncEditChrome();
+  }
+
+  // Visible notice when the live preview fails (orgLive throws or the
+  // bundle cannot load): the text stays editable.
+  function editNotice(msg) {
+    const n = $('edit-notice');
+    if (!n) return;
+    if (!msg) { n.hidden = true; n.textContent = ''; return; }
+    n.hidden = false;
+    n.textContent = msg;
+  }
+  window.addEventListener('acp-editor-error', e => {
+    const detail = (e && e.detail) || 'unknown error';
+    if (state.view === 'edit') editNotice('Live preview error (' + detail + '). The text is still editable; reopen to retry.');
+    try { console.error('orglive:', detail); } catch (_) { }
+  });
+
+  // Plain textarea fallback with the small slice of the editor handle the
+  // app uses, so Save, dirty state and headings keep working without orgLive.
+  function plainEditor(host, text, opts) {
+    const ta = document.createElement('textarea');
+    ta.className = 'edit-fallback';
+    ta.value = text;
+    ta.spellcheck = true;
+    ta.setAttribute('autocapitalize', 'sentences');
+    ta.addEventListener('input', () => { opts.onChange && opts.onChange(); });
+    ta.addEventListener('keydown', e => {
+      if (e.key === 's' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); opts.onSave && opts.onSave(); }
+    });
+    host.appendChild(ta);
+    const scrollToLine = off => {
+      const line = ta.value.slice(0, off).split('\n').length - 1;
+      const lh = parseFloat(getComputedStyle(ta).lineHeight) || 22;
+      ta.scrollTop = Math.max(0, line * lh - lh * 2);
+    };
+    return {
+      getText: () => ta.value,
+      setText: (t) => { ta.value = t; },
+      setReadOnly: (r) => { ta.readOnly = !!r; },
+      focus: () => ta.focus(),
+      undo: () => { try { document.execCommand('undo'); } catch (_) { } },
+      redo: () => { try { document.execCommand('redo'); } catch (_) { } },
+      search: () => ta.focus(),
+      foldAll: () => { }, unfoldAll: () => { },
+      headings: () => {
+        const out = [];
+        const re = /^(\*+)[ \t]+(.*)$/gm;
+        let m;
+        while ((m = re.exec(ta.value))) out.push({ level: m[1].length, title: m[2].trim(), kw: '', pos: m.index, line: 0 });
+        return out;
+      },
+      jump(anchor) {
+        if (typeof anchor === 'number') { scrollToLine(Math.min(ta.value.length, Math.max(0, anchor))); return true; }
+        const a = String(anchor).replace(/^[*#]\s*/, '').trim().toLowerCase();
+        let pos = -1;
+        for (const h of this.headings()) if ((h.title || '').toLowerCase().startsWith(a)) { pos = h.pos; break; }
+        if (pos < 0) return false;
+        scrollToLine(pos);
+        return true;
+      },
+      rerender: () => { },
+      destroy: () => { ta.remove(); },
+    };
   }
 
   let draftTimer, dirtyTimer;
@@ -2254,10 +2335,13 @@
       return;
     }
     edit.path = path; edit.real = null; edit.version = null; edit.saved = ''; edit.readOnly = false;
-    setDirty(false);
+    edit.reading = false; edit.pair = null; edit.dirty = false;
+    editNotice('');
+    $('edit').classList.remove('bar-hidden');
+    edit.cm = null;
+    rdSetMode({});
     const name = path.split('/').pop();
     $('edit-title').textContent = name;
-    $('edit-sub').textContent = shortPath(path.replace(/\/[^/]+$/, ''));
     document.title = name;
     editMsg('Opening…');
     const t0 = performance.now();
@@ -2273,16 +2357,30 @@
     edit.readOnly = r.writable === false;
     const title = docTitle(r.text);
     if (title) { $('edit-title').textContent = title; document.title = title; }
-    $('edit-save').hidden = edit.readOnly;
     $('edit-host').textContent = '';
     rdHideResume();
-    edit.cm = AcpEditor.create($('edit-host'), {
+    const cmOpts = {
       doc: r.text, path: r.path, readOnly: edit.readOnly,
       onChange: onEditChange, onSave: saveEdit, onLink: onEditLink, resolveImage: editImageUrl,
-    });
+      onAbout: openAbout,
+    };
+    let cm;
+    try {
+      cm = AcpEditor.create($('edit-host'), cmOpts);
+      if (!cm || !cm.view) throw new Error('no editor returned');
+    } catch (e) {
+      try { if (cm) cm.destroy(); } catch (_) { }
+      $('edit-host').textContent = '';
+      cm = plainEditor($('edit-host'), r.text, cmOpts);
+      editNotice('Live preview failed (' + ((e && e.message) || e) + '). Showing plain text — edits and Save still work.');
+    }
+    edit.cm = cm;
+    syncEditChrome();
+    syncBarH('edit');
     edit.openedMs = Math.round(performance.now() - t0);
     rdSetMode(st || { read: edit.reading, pair: edit.pair });
     rdOpened(r.path, anchor);
+    attachEditAutoHide(cm);
     if (anchor) requestAnimationFrame(() => jumpEdit(anchor));
     let draft = null;
     try { draft = JSON.parse(localStorage.getItem(draftKey(r.path)) || 'null'); } catch (_) { }
@@ -2345,7 +2443,7 @@
       edit.saving = false;
       $('edit-save').classList.remove('busy');
       $('edit-save').textContent = 'Save';
-      $('edit-save').disabled = !edit.dirty;
+      syncEditChrome();
     }
   }
 
@@ -2390,16 +2488,17 @@
     if (edit.dirty && !confirm('Leave with unsaved edits? They stay as a draft on this phone.')) return;
     history.back();
   });
-  $('doc-edit').addEventListener('click', () => { if (docState.path) openDoc(docState.path); });
-  $('edit-toc').addEventListener('click', openEditToc);
   $('edit-more').addEventListener('click', () => {
     if (!edit.path) return;
     menuRows(($('edit-title').textContent || 'Document'), [
+      { ico: 'ⓘ', label: 'About this file', sub: shortPath(edit.real || edit.path), act: openAbout },
+      edit.cm && { ico: '☰', label: 'Outline', act: openEditToc },
+      edit.reading && !edit.readOnly && { ico: '✎', label: 'Edit', sub: 'leave reading mode', act: editFromReading },
       edit.cm && { ico: '⌕', label: 'Search', act: () => edit.cm.search() },
       edit.cm && { ico: '▸', label: 'Fold all headings', act: () => edit.cm.foldAll() },
       edit.cm && { ico: '▾', label: 'Unfold all', act: () => edit.cm.unfoldAll() },
       { ico: '❏', label: 'Rendered export', sub: 'Emacs HTML export (slow, read-only)', act: () => navigate({ view: 'doc', path: edit.real || edit.path, export: true }) },
-      { ico: '↻', label: 'Reload from disk', act: () => { if (edit.dirty && !confirm('Drop unsaved edits?')) return; setDirty(false); const p = edit.path; edit.path = null; loadEdit(p); } },
+      { ico: '↻', label: 'Reload from disk', act: () => { if (edit.dirty && !confirm('Drop unsaved edits?')) return; const p = edit.path; edit.dirty = false; edit.path = null; loadEdit(p); } },
       { ico: '✎', label: 'Quick capture', act: () => openCapture() },
       { ico: '✐', label: 'Mark up', sub: 'pin and draw on this screen, send it to an agent', act: startMarkup },
       { ico: '⧉', label: 'Copy path', sub: shortPath(edit.real || edit.path), act: () => navigator.clipboard.writeText(edit.real || edit.path).then(() => toast('Copied'), () => toast('Copy failed', true)) },
@@ -2421,6 +2520,109 @@
   }
   window.addEventListener('beforeunload', e => { if (edit.dirty) { e.preventDefault(); e.returnValue = ''; } });
 
+  // ----- About this file: #+ keywords, provenance, source link, path
+  function orgMeta(text) {
+    const kws = [];
+    const lines = (text || '').split('\n');
+    if (lines.length > 1 && /^---\s*$/.test(lines[0])) {
+      for (let i = 1; i < lines.length && i < 80; i++) {
+        if (/^(---|\.\.\.)\s*$/.test(lines[i])) break;
+        const m = /^([\w-]+):\s*(.*)$/.exec(lines[i]);
+        if (m) kws.push({ k: m[1].toLowerCase(), v: m[2].trim() });
+      }
+      return kws;
+    }
+    for (let i = 0; i < lines.length && i < 80; i++) {
+      const t = lines[i];
+      if (/^\*+\s/.test(t)) break;
+      const m = /^\s*#\+([\w-]+):\s*(.*)$/.exec(t);
+      if (m) kws.push({ k: m[1].toLowerCase(), v: m[2].trim() });
+    }
+    return kws;
+  }
+  function openAbout(path) {
+    const p = (typeof path === 'string' && path) || edit.real || edit.path || '';
+    const current = edit.cm && (!p || p === edit.real || p === edit.path);
+    const kws = orgMeta(current ? edit.cm.getText() : '');
+    const vals = key => kws.filter(x => x.k === key).map(x => x.v).filter(Boolean);
+    const first = key => (vals(key)[0] || '');
+    const base = p.split('/').pop() || 'File';
+    const title = first('title') || (current ? $('edit-title').textContent : '') || base;
+    const isMd = /\.(md|markdown)$/i.test(p);
+    $('about-title').textContent = title;
+    $('about-kind').textContent = isMd ? 'markdown' : 'org';
+    const tags = (first('filetags') || '').split(/[:\s]+/).filter(Boolean);
+    const authors = vals('author').join(', ');
+    const dateRaw = first('date').replace(/^[<\[]|[>\]]$/g, '').replace(/\s+[A-Z][a-z]{2}\b.*$/, '');
+    let src = first('source') || first('url');
+    const lm = /^\[\[([^\]\s][^\]]*?)(?:\]\[[^\]]*\])?\]\]$/.exec(src);
+    if (lm) src = lm[1];
+    const prov = first('provenance');
+    const body = $('about-body');
+    body.textContent = '';
+    const add = (cls, html) => { const d = el('div', cls); d.innerHTML = html; body.appendChild(d); return d; };
+    const row = (label, html) => add('about-row', '<span class="about-l">' + esc(label) + '</span><span class="about-v">' + html + '</span>');
+    if (authors) row('Authors', esc(authors));
+    if (dateRaw) row('Date', esc(dateRaw));
+    if (tags.length) row('Tags', '<span class="about-tags">' + tags.map(t => '<span>' + esc(t) + '</span>').join('') + '</span>');
+    if (src) {
+      const d = row('Source', /^https?:\/\//i.test(src) ? '<button type="button" class="about-link">' + esc(src.replace(/^https?:\/\//, '')) + '</button>' : esc(src));
+      const b = d.querySelector('.about-link');
+      if (b) b.addEventListener('click', () => window.open(src, '_blank', 'noopener'));
+    }
+    if (prov) add('about-prov', '<div class="us-sh">Provenance</div><p>' + esc(prov) + '</p>');
+    // Full path: one tap copies it (never shown in the header).
+    const pr = row('Path', '<button type="button" class="about-path">' + esc(shortPath(p)) + '</button>');
+    pr.querySelector('.about-path').addEventListener('click', () => {
+      navigator.clipboard.writeText(p).then(() => toast('Copied path'), () => toast('Copy failed', true));
+    });
+    if (kws.length) {
+      add('about-kws', '<div class="us-sh">Keywords</div>' + kws.map(x =>
+        '<div class="about-kv"><span class="about-k">' + esc(x.k) + '</span><span class="about-v">' + esc(x.v) + '</span></div>').join(''));
+    }
+    add('about-foot', 'Live preview · editor ' + esc(window.ACP_EDITOR_V || 'unknown'));
+    openSheet('sheet-about');
+  }
+
+  // ----- header auto-hide (browser style) and its height for content inset
+  function syncBarH(viewId) {
+    const v = $(viewId);
+    if (!v) return;
+    const bar = v.querySelector(':scope > .bar');
+    if (bar) v.style.setProperty('--bar-h', Math.round(bar.getBoundingClientRect().height) + 'px');
+  }
+  window.addEventListener('resize', () => { syncBarH('edit'); syncBarH('doc'); });
+  function bindAutoHide(viewId, scroller) {
+    if (!scroller || scroller._acpAutoHide) return;
+    scroller._acpAutoHide = true;
+    let last = scroller.scrollTop;
+    scroller.addEventListener('scroll', () => {
+      if (state.view !== viewId) return;
+      const v = $(viewId);
+      const y = scroller.scrollTop, dy = y - last;
+      if (y <= 10) v.classList.remove('bar-hidden');
+      else if (dy > 8) v.classList.add('bar-hidden');
+      else if (dy < -8) v.classList.remove('bar-hidden');
+      if (Math.abs(dy) > 2 || y <= 10) last = y;
+    }, { passive: true });
+  }
+  function attachEditAutoHide(cm) {
+    if (!cm) return;
+    if (cm.view && cm.view.scrollDOM) bindAutoHide('edit', cm.view.scrollDOM);
+    else { const ta = $('edit-host').querySelector('.edit-fallback'); if (ta) bindAutoHide('edit', ta); }
+  }
+  bindAutoHide('doc', $('doc-scroll'));
+  $('toc-fold').addEventListener('click', () => { if (state.view === 'edit' && edit.cm) { edit.cm.foldAll(); closeSheet(); return; } $('doc-body').querySelectorAll('[class*="outline-"]').forEach(d => { if (/\boutline-[2-5]\b/.test(d.className)) d.classList.add('collapsed'); }); closeSheet(); });
+  $('toc-unfold').addEventListener('click', () => { if (state.view === 'edit' && edit.cm) { edit.cm.unfoldAll(); closeSheet(); return; } $('doc-body').querySelectorAll('.collapsed').forEach(d => d.classList.remove('collapsed')); closeSheet(); });
+  $('doc-more').addEventListener('click', () => {
+    menuRows(($('doc-title').textContent || 'Document'), [
+      { ico: '☰', label: 'Outline', act: openToc },
+      docState.path && { ico: '✎', label: 'Edit', act: () => openDoc(docState.path) },
+      { ico: '✎', label: 'Quick capture', act: () => openCapture() },
+      { ico: '⧉', label: 'Copy path', sub: shortPath(docState.path || ''), act: () => navigator.clipboard.writeText(docState.path || '').then(() => toast('Copied'), () => toast('Copy failed', true)) },
+    ]);
+  });
+
   function openToc() {
     const list = $('toc-list');
     list.textContent = '';
@@ -2437,9 +2639,6 @@
     if (!list.childNodes.length) list.appendChild(el('div', 'empty', 'No headings'));
     openSheet('sheet-toc');
   }
-  $('doc-toc').addEventListener('click', openToc);
-  $('toc-fold').addEventListener('click', () => { if (state.view === 'edit' && edit.cm) { edit.cm.foldAll(); closeSheet(); return; } $('doc-body').querySelectorAll('[class*="outline-"]').forEach(d => { if (/\boutline-[2-5]\b/.test(d.className)) d.classList.add('collapsed'); }); closeSheet(); });
-  $('toc-unfold').addEventListener('click', () => { if (state.view === 'edit' && edit.cm) { edit.cm.unfoldAll(); closeSheet(); return; } $('doc-body').querySelectorAll('.collapsed').forEach(d => d.classList.remove('collapsed')); closeSheet(); });
   $('doc-back').addEventListener('click', () => history.back());
 
   // ================================================================ read
@@ -2454,7 +2653,7 @@
 
   function rdMeasure() {
     const cm = edit.cm;
-    if (!cm || !edit.real) return null;
+    if (!cm || !cm.view || !edit.real) return null;
     const v = cm.view, sc = v.scrollDOM, rect = sc.getBoundingClientRect();
     if (!rect.height) return null;
     const h = Math.max(0, rect.top - v.documentTop);
@@ -2490,7 +2689,7 @@
   // until it settles (stops as soon as the reader touches the page).
   function rdScrollTo(line, offset) {
     const cm = edit.cm;
-    if (!cm) return;
+    if (!cm || !cm.view) return;
     const v = cm.view, sc = v.scrollDOM, doc = v.state.doc;
     const from = doc.line(Math.min(Math.max(1, line | 0), doc.lines)).from;
     cm.jump(from); // unfolds and brings the line near the top
@@ -2508,7 +2707,9 @@
   function rdOpened(real, anchor) {
     clearTimeout(rp.timer);
     rp.path = real; rp.armed = false; rp.userMoved = false; rp.lastSent = ''; rp.timer = null;
-    const tok = ++rp.tok, cm = edit.cm, sc = cm.view.scrollDOM;
+    const tok = ++rp.tok, cm = edit.cm;
+    if (!cm || !cm.view) return;
+    const sc = cm.view.scrollDOM;
     const arm = () => { rp.armed = true; rp.userMoved = true; };
     for (const ev of ['touchstart', 'wheel', 'pointerdown', 'keydown']) sc.addEventListener(ev, arm, { passive: true });
     sc.addEventListener('scroll', () => {
@@ -2561,28 +2762,26 @@
     setTimeout(() => rdSave(), 150);
   });
 
-  // Reading mode: read-only until the pen; the paper⇄card flip.
+  // Reading mode: read-only until Edit in ⋯; the paper⇄card flip.
   function rdSetMode(st) {
     st = st || {};
     edit.reading = !!st.read;
     edit.pair = st.pair || null;
     if (edit.cm) edit.cm.setReadOnly(edit.readOnly || edit.reading);
-    $('edit-pen').hidden = !edit.reading || edit.readOnly;
-    $('edit-save').hidden = edit.readOnly || edit.reading;
+    syncEditChrome();
     const flip = $('edit-flip');
     flip.hidden = !(edit.pair && edit.pair.card && edit.pair.paper);
     if (!flip.hidden) flip.textContent = edit.path === edit.pair.card ? 'Paper' : 'Card';
     $('edit').classList.toggle('reading', edit.reading);
   }
-  $('edit-pen').addEventListener('click', () => {
+  function editFromReading() {
     edit.reading = false;
     if (edit.cm) edit.cm.setReadOnly(edit.readOnly);
-    $('edit-pen').hidden = true;
-    $('edit-save').hidden = edit.readOnly;
+    syncEditChrome();
     $('edit').classList.remove('reading');
     if (history.state && history.state.read) history.replaceState(Object.assign({}, history.state, { read: undefined }), '');
     toast('Editing: tap where you want the cursor');
-  });
+  }
   $('edit-flip').addEventListener('click', () => {
     const pr = edit.pair;
     if (!pr) return;
@@ -3228,25 +3427,34 @@
   function usCtxSize() { return +localStorage.getItem('acp-usage-ctx-size') || 0; }
   function usageChipRender() {
     const b = $('chat-usage');
-    const parts = [];
-    let lv = 0;
+    let pct = null, approx = false, tokOnly = 0;
     if (chat.usage && chat.usage.size) {
-      const p = 100 * chat.usage.used / chat.usage.size;
-      parts.push(Math.round(p) + '% ctx'); lv = usLevel(p);
+      pct = 100 * chat.usage.used / chat.usage.size;
     } else if (us.sess && us.sess.id === chat.sessionId && us.sess.contextEstimate) {
       const size = usCtxSize();
-      if (size) { const p = 100 * us.sess.contextEstimate / size; parts.push('~' + Math.round(p) + '% ctx'); lv = usLevel(p); }
-      else parts.push('~' + usTok(us.sess.contextEstimate) + ' ctx');
+      if (size) { pct = 100 * us.sess.contextEstimate / size; approx = true; }
+      else tokOnly = us.sess.contextEstimate;
+    } else if (chat.usage && chat.usage.used) {
+      tokOnly = chat.usage.used;
     }
-    if (us.sess && us.sess.id === chat.sessionId && us.sess.total) parts.push(usMoney(us.sess.total.costUsd + ((us.sess.subagents || {}).costUsd || 0)));
-    b.hidden = !parts.length;
-    b.className = 'uchip lv' + lv;
-    b.textContent = parts.join(' · ');
+    if (pct == null && !tokOnly) { b.hidden = true; b.textContent = ''; return; }
+    b.hidden = false;
+    if (pct != null) {
+      b.className = 'uchip lv' + usLevel(pct) + (approx ? ' approx' : '');
+      b.textContent = (approx ? '~' : '') + Math.round(pct) + '%';
+      b.title = 'Context used · tap for usage';
+    } else {
+      b.className = 'uchip lv0 approx';
+      b.textContent = '~' + usTok(tokOnly);
+      b.title = 'Context tokens (estimated) · tap for usage';
+    }
   }
   async function usageSessLoad(force) {
     const id = chat.sessionId;
     if (!id || !/^(\d{8}_\d{6}_[0-9a-f]+|local-[0-9a-f]+)$/.test(id)) { usageChipRender(); return; }
-    if (!force && us.sessId === id && Date.now() - us.sessAt < 30000) return;
+    // Only skip when the cached data is this session's (a prefetched neighbour
+    // may have filled us.sess in the meantime).
+    if (!force && us.sess && us.sess.id === id && Date.now() - us.sessAt < 30000) return;
     us.sessId = id; us.sessAt = Date.now();
     try { us.sess = await api('api/usage/session?id=' + encodeURIComponent(id), undefined, 'GET'); }
     catch (_) { us.sess = null; }

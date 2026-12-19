@@ -4,30 +4,6 @@
 Collected from Dimitri's messages and markups (=~/Dropbox/agent-markup/=). Nothing here is built until he says go; then it ships as one pass to Agent β (https://vps.tail346cfb.ts.net:8445).
 Each item: what he said, where it is, and the default fix. Mark items with @dl comments or reorder freely.
 
-* Global
-** TODO Everything a touch smaller
-- Said: "Can we get the UI a touch smaller?" (after the density pass at =--ts: .92=)
-- Default: =--ts= .92 → .86, reading size 16/17 → 15/16 px, icon buttons 42 → 38 px, top bar a little shorter.
-
-* Chat
-** TODO Slim the chat header to the title and "12%"
-- Said (markup [[file:~/Dropbox/agent-markup/2026-12-18-232313.org][2026-12-18 23:23]], ink around the whole header): "The header is filled up with a lot of random things, let's slim it down. I just need 12%."
-- Now: back · HA avatar · title · status dot · "~12% ctx · $92.6" chip · "working" · project · agent · pen · ⋯ · pager dots, in two rows.
-- Default: one row, Hermes-style: back · title · "12%" (coloured at 40/60/80, tap for the usage sheet) · ⋯. Drop the avatar, the "ctx" label, the cost, the status words and the project/agent names (all go in ⋯ or the usage sheet). The working state shows as the thin progress line under the bar. The pen (edit/rename) moves into ⋯; tapping the title still renames.
-** TODO Smaller fonts in the chat
-- Said: "Let's reduce the font size a little bit." Covered by Global → smaller; replies are the biggest text on screen, so they get the largest cut (Source Serif ≈17.5 → 16 px).
-** TODO Shorter composer, Hermes-style
-- Said: "Can we shrink the height of the message board too? Can we steal what Hermes has?"
-- Now: a tall card with the text box on top and a second row (+ · ✷ hermes-agent · stop · send) below it; about 120 px.
-- Default: copy the Hermes app's composer: one row, pill-shaped field with + inside on the left and send (or stop) inside on the right; the model chip leaves the composer (it's in ⋯ / the usage sheet); grows only when you type several lines. About 52 px.
-** TODO Blockier rounded corners on the round buttons
-- Said: "go through the buttons say in the screenshot section and have our blockier rounded corners applied there too?"
-- Now: header back/pen/⋯, composer +/stop/send and the scroll-down button are full circles (=--radius-btn: 999px=).
-- Default: the same squarish radius as cards and chips (≈10 px on a 38 px button) for every icon button app-wide, via the one token =--radius-btn=. Ask: does "the screenshot section" also mean the Mark up toolbar and send sheet? Default yes, they use the same token.
-** TODO Information diet: context % first
-- Said: too much information in some places, not enough in others; in the menus what he cares about most is current context usage as a percentage.
-- Default: header = title + one context % chip (40/60/80 colours); cost and tokens move to the chip's sheet; ⋯ menu = short actions, model and mode as one compact row (fixes the overlapping Model label).
-
 * Reports
 From markup [[file:~/Dropbox/agent-markup/2026-12-18-232758.org][2026-12-18 23:27]] (7 pins).
 ** TODO Load fast
@@ -53,37 +29,6 @@ From markup [[file:~/Dropbox/agent-markup/2026-12-18-232758.org][2026-12-18 23:2
 ** TODO Squarer filter box
 - Said (pin 7): "Can we get [the blockier] rounded here?" — the filter is a full pill (999 px).
 - Default: the same radius as cards (≈10 px); applies to every search/filter field (History search, Reports filter).
-
-* Org view
-From markup [[file:~/Dropbox/agent-markup/2026-12-18-233000.org][2026-12-18 23:30]] (4 pins, on a markup report opened from Reports).
-** TODO BUG: the phone shows the org file as plain text
-- Said (pins 1, 4): "The buffer still isn't getting fontified. It doesn't look like the prototype very much." / "This text isn't fontified" (=- View :: …=).
-- Found: the same file through the same path (Reports → tap) renders fully in a test browser at the phone's size: styled title, faded =#+= lines, the screenshot inline, dash bullets. On the phone none of the live-preview styling is applied (the spans carry only the plain highlighter's classes), so the phone is running an old copy of the editor bundle, or the preview crashes only there. This is likely also why review.org looked raw earlier.
-- Fix: load the editor bundle with a version stamp so no cached copy can survive an update, and add the bundle version to markup reports so a stale copy is visible. Verify on the phone over adb once wireless debugging is on.
-- Confirmed by markup [[file:~/Dropbox/agent-markup/2026-12-18-233352.org][2026-12-18 23:33]] on embers-reading-list.org: no ◇ on headings (pin 2), ==verbatim== markers and the mono font not applied (pin 1), =\(R_t\)= not rendered as math. Every live-preview feature is missing on the phone, only the plain syntax colours remain. Bold, italics and links will be the same. Same root cause; fix this first in the pass.
-- Pin 1 also asks for "fragtog" behaviour (org-fragtog: math shows rendered, raw only while the caret is inside it). The live preview already does this; it returns with the fix.
-** TODO Filetags as tag pills
-- Said (pin 3): "can we get these fontified in a nice way" (=#+filetags: :llm:=).
-- Default: filetags show as small tag pills (=llm=) on the date line under the title, like heading tags already do; the raw line only when the caret is on it.
-** TODO Hide the =#+= metadata lines
-- Said (pin 1): "all of the #+ for the metadata at the top, a lot of that we should hide so it's a little more streamlined".
-- Default: =#+title:= shows as the big title only; =#+date= shows as a small date under it; every other =#+KEY:= line (=STARTUP=, =ATTR_ORG=, =filetags=, =author=…) is hidden unless the caret is on it. A faint "ⓘ" by the title lists them when tapped.
-** TODO Description lists render as term: value
-- Pin 4: =- View :: UI discussion (chat)= should show the term in bold/muted and the value after it, like Emacs's org-modern.
-** TODO Paper metadata out of the reading flow
-- Said (markup [[file:~/Dropbox/agent-markup/2026-12-18-233636.org][2026-12-18 23:36]], pins 1, 2): the provenance paragraph ("Converted from the PLOS JATS XML…") "we can put somewhere else, in metadata somewhere"; "A lot of this metadata we should hide, not exactly sure how yet" (=#+source:=, =#+filetags:=).
-- Default, two parts:
-  1. Viewer: the hidden =#+= lines (above) plus a tappable "ⓘ About this file" sheet listing title, authors, year, source link (tappable), tags and the provenance note.
-  2. Converter (=paper-to-org= skill): write the provenance note as =#+provenance:= (or a =:PROPERTIES:= drawer at the top) instead of a body paragraph, and move it for the 12 existing papers. Their files, so ask before rewriting them; default yes, they're generated.
-** TODO Auto-hiding header, like a browser
-- Said (pin 4): "Not a useful title and top level menu, maybe one that only appears when you scroll up like browsers do?"
-- Default: in the org view the header slides away as you scroll down into the text and comes back on any scroll up (or a tap at the top); the text gets the full screen. Same for Read. Chat keeps its header (it's one slim row after the chat item above).
-** TODO Doc header rework
-- Said (pin 3): "Needs a rework" (the title line); the header today: back · "UI markup: …" truncated · the path in mono · outline · ⋯ · Save.
-- Default: header = back · document title (from =#+title=, 2 lines allowed, no path) · ⋯. Outline and the path move into ⋯; Save appears only when there are unsaved edits.
-- Also (pins 5, 6 of 23:36): "filepath is too long" → no path in the header (the ⓘ sheet has it); "I don't like the button shape" (back) → blocky =--radius-btn=, and lighter: no shadow or rim on header buttons, just the icon on a faint square.
-** TODO Blocky Save button
-- Pin 2: "blocky rounded!!" → covered by the global =--radius-btn= change (Save is a 999 px pill today).
 
 * Read (library)
 From markup [[file:~/Dropbox/agent-markup/2026-12-18-234327.org][2026-12-18 23:43]] (10 pins).
@@ -178,3 +123,18 @@ From markup [[file:~/Dropbox/agent-markup/2026-12-18-235058.org][2026-12-18 23:5
 
 * Done since the catalog started
 - (filled in as items ship)
+- Global: Everything a touch smaller — =--ts= .86, read size 15/16 px, icon buttons 38 px, bars 56 px, lighter header buttons.
+- Chat: Slim the chat header to the title and "12%" — one row back · title · ~16% chip (tints at 40/60/80, tap → usage sheet; falls back to "~162k" before a live token size is known) · ⋯; waiting bell only when something waits; working = thin progress line; rename on title tap and in ⋯.
+- Chat: Smaller fonts — via =--ts= and =--read-size= (replies/editor).
+- Chat: Shorter composer, Hermes-style — one 50 px field, + left, stop/send right, grows on multi-line, model/mode chips in ⋯.
+- Chat: Blockier rounded corners — =--radius-btn= 10 px for icon/pill buttons, search/filter fields, Save, composer, markup toolbar/send sheet, pins; =--radius-chip= for tiny tags.
+- Chat: Information diet: context % first — header chip only; context/cost/tokens in the usage sheet; ⋯ opens with a two-chip Model · Mode row.
+- Org view: BUG plain text on phone — editor bundle served as =codemirror.bundle.js?v=<sha256 of bundle>= stamped into index.html; markup report =App= line carries =editor <hash>=; sw cache v15; orgLive errors are caught (scan/build) and a build failure falls back to a plain textarea with a visible notice; prefetch no longer steals the usage chip's session.
+- Org view: Filetags as tag pills — pills on the =#+date= line (or title line when no date); raw line only at the caret.
+- Org view: Hide the =#+= metadata lines — everything but =#+title= (big) and =#+date= (small line) is hidden unless the caret is on it.
+- Org view: Description lists render as term: value — bold term, muted colon, value inline-rendered.
+- Org view: Paper metadata out of the reading flow — ⓘ About sheet (Authors, Date, Tags, Source link, Provenance from =#+provenance=, Path, all keywords); papers now carry =#+provenance= instead of the body paragraph.
+- Org view: Auto-hiding header — doc/edit header overlays the text and slides away on scroll down, returns on scroll up or at top; content inset tracks bar height.
+- Org view: Doc header rework — back · title (2 lines, clamped) · ⋯; Outline, About, path copy, Edit (in reading mode) in ⋯; Save only while dirty.
+- Org view: Blocky Save button — =--radius-btn=, 38 px.
+- Reports: Squarer filter box — the global field radius change covers it (its Reports-worker items remain above).
