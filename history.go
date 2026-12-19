@@ -16,6 +16,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	_ "modernc.org/sqlite"
 )
@@ -96,11 +98,13 @@ type historyItem struct {
 	Source      string  `json:"source"`      // raw source (discord, local, acp, ...)
 	SourceLabel string  `json:"sourceLabel"` // chip text: Discord, Emacs, CLI ...
 	Cwd         string  `json:"cwd,omitempty"`
+	Project     string  `json:"project,omitempty"` // project name for the by-project view
 	Started     float64 `json:"started"`
 	LastActive  float64 `json:"lastActive"`
 	Messages    int     `json:"messages"`
 	LastUser    string  `json:"lastUser,omitempty"`
 	LastAgent   string  `json:"lastAgent,omitempty"`
+	Summary     string  `json:"summary,omitempty"`   // cached two-sentence status (status.go)
 	Match       string  `json:"match,omitempty"`     // FTS snippet of the matching message
 	MatchRole   string  `json:"matchRole,omitempty"` // role of that message
 	Live        bool    `json:"live,omitempty"`
@@ -112,11 +116,12 @@ type historyItem struct {
 }
 
 type historyQuery struct {
-	Q      string
-	Limit  int
-	Offset int
-	All    bool
-	Agent  string // "", "hermes", "omp"
+	Q       string
+	Limit   int
+	Offset  int
+	All     bool
+	Oneshot bool   // include one-shot/test sessions (hidden by default)
+	Agent   string // "", "hermes", "omp"
 }
 
 // parseHistoryQuery reads q/limit/offset/all/agent with sane bounds.
@@ -135,6 +140,7 @@ func parseHistoryQuery(v url.Values) historyQuery {
 		hq.Offset = n
 	}
 	hq.All = v.Get("all") == "1" || v.Get("all") == "true"
+	hq.Oneshot = v.Get("oneshot") == "1" || v.Get("oneshot") == "true"
 	switch a := v.Get("agent"); a {
 	case "hermes", "omp":
 		hq.Agent = a
@@ -211,7 +217,30 @@ var mdMarks = strings.NewReplacer("**", "", "__", "", "`", "")
 var privateUse = regexp.MustCompile(`[\x{E000}-\x{F8FF}\x{F0000}-\x{FFFFD}\x{100000}-\x{10FFFD}]`)
 
 func cleanTitle(s string) string {
-	return strings.TrimSpace(strings.Join(strings.Fields(privateUse.ReplaceAllString(s, "")), " "))
+	return stripTitleVerb(strings.TrimSpace(strings.Join(strings.Fields(privateUse.ReplaceAllString(s, "")), " ")))
+}
+
+// Title verbs the auto-titler prefixes to a session ("Resume embers preprint
+// work from P14s"); they say nothing about the session, so displayed titles
+// drop them (display only, the stored titles are untouched).
+var titleVerb = regexp.MustCompile(`(?i)^(resume|continue|read|open)\s+(\S.*)$`)
+
+// stripTitleVerb drops one leading Resume/Continue/Read/Open from a title
+// and capitalises what follows.
+func stripTitleVerb(s string) string {
+	m := titleVerb.FindStringSubmatch(s)
+	if m == nil {
+		return s
+	}
+	rest := strings.TrimSpace(m[2])
+	if rest == "" {
+		return s
+	}
+	r, size := utf8.DecodeRuneInString(rest)
+	if unicode.IsLower(r) {
+		rest = string(unicode.ToUpper(r)) + rest[size:]
+	}
+	return rest
 }
 
 // snippetText squeezes whitespace, drops a "[name] " gateway prefix and
@@ -251,6 +280,11 @@ func queryHermesHistory(ctx context.Context, db *sql.DB, hq historyQuery, now ti
 		}
 		where = append(where, "s.source NOT IN ("+strings.Join(ph, ",")+")",
 			"COALESCE(s.hidden, 0) = 0", "COALESCE(s.message_count, 0) > 0")
+	}
+	if !hq.Oneshot {
+		// One-shot (`hermes chat --oneshot`) and test runs stay out of the
+		// list unless the user asks for them.
+		where = append(where, "COALESCE(s.source, '') <> 'oneshot'", "COALESCE(s.created_source, '') <> 'oneshot'")
 	}
 	query := historySelect
 	var with string
@@ -302,6 +336,7 @@ FROM sessions s`
 		}
 		it.Agent, it.Group = "hermes", "Hermes"
 		it.SourceLabel = sourceLabel(it.Source, created)
+		it.Project = projectFromCwd(it.Cwd)
 		it.Title = cleanTitle(it.Title)
 		if it.Title == "" {
 			it.Title = snippetText(firstUser, 80)
@@ -369,7 +404,8 @@ ORDER BY timestamp DESC, id DESC LIMIT ?`, id, previewMessages)
 	for i, j := 0, len(msgs)-1; i < j; i, j = i+1, j-1 {
 		msgs[i], msgs[j] = msgs[j], msgs[i]
 	}
-	if strings.TrimSpace(it.Title) == "" {
+	it.Title = cleanTitle(it.Title)
+	if it.Title == "" {
 		for _, m := range msgs {
 			if m.Role == "user" {
 				it.Title = snippetText(m.Text, 80)
@@ -680,7 +716,7 @@ func listOmpSessions() []historyItem {
 					}
 					e = ompEntry{mtime: fi.ModTime(), size: fi.Size(), item: historyItem{
 						ID: id, Agent: "omp", Group: "omp · p14s", Title: t, Source: root.Profile,
-						SourceLabel: strings.TrimPrefix(root.Profile, "omp-"), Cwd: cwd,
+						SourceLabel: strings.TrimPrefix(root.Profile, "omp-"), Cwd: cwd, Project: projectFromCwd(cwd),
 						Started: float64(started.Unix()), LastActive: float64(fi.ModTime().Unix()),
 						LastUser:  snippetText(first, 160),
 						Resumable: false, Note: "resume via p14s: coming next",
@@ -810,6 +846,7 @@ func handleHistory(w http.ResponseWriter, r *http.Request) {
 	if hermes == nil {
 		hermes = []historyItem{}
 	}
+	attachHistorySummaries(hermes)
 	resp["hermes"] = hermes
 	resp["hermesMore"] = len(hermes) == hq.Limit
 	if hq.Agent != "hermes" {
@@ -868,6 +905,7 @@ func handleHistoryPreview(w http.ResponseWriter, r *http.Request) {
 		if msgs == nil {
 			msgs = []previewMessage{}
 		}
+		it.Summary = summaryFor(it.ID, it.Messages)
 		writeJSON(w, map[string]interface{}{"session": it, "messages": msgs})
 	case validOmpID.MatchString(id):
 		p, ok := ompPathFromID(id)
