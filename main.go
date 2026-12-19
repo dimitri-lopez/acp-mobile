@@ -307,6 +307,19 @@ func main() {
 			return
 		}
 
+		// File-path links: /~/notes/x.org or /home/…/x.org open that file
+		// (the app reads ?doc=). The URL reads like the Emacs path.
+		if p := r.URL.Path; (strings.HasPrefix(p, "/~/") || strings.HasPrefix(p, "/home/")) && isDocName(p) {
+			q := r.URL.Query()
+			doc := p // /home/… stays absolute
+			if strings.HasPrefix(p, "/~/") {
+				doc = p[1:] // ~/…
+			}
+			q.Set("doc", doc)
+			http.Redirect(w, r, "/?"+q.Encode(), http.StatusFound)
+			return
+		}
+
 		// Extract client IP for rate limiting
 		clientIP := r.RemoteAddr
 		if h, _, err := net.SplitHostPort(clientIP); err == nil {
