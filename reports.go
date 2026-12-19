@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -54,15 +55,44 @@ func reportRoots() []reportRoot {
 }
 
 type reportEntry struct {
-	Path  string `json:"path"`
-	Name  string `json:"name"`
-	Title string `json:"title,omitempty"`
-	Root  string `json:"root"`
-	Mtime int64  `json:"mtime"`
-	Size  int64  `json:"size"`
+	Path    string `json:"path"`
+	Name    string `json:"name"`
+	Title   string `json:"title,omitempty"`
+	Root    string `json:"root"`
+	Mtime   int64  `json:"mtime"`
+	Size    int64  `json:"size"`
+	Date    string `json:"date,omitempty"`    // #+date:, YYYY-MM-DD
+	Project string `json:"project,omitempty"` // nearest project/folder (one level under the root)
+	File    string `json:"file,omitempty"`    // file name
 }
 
 const maxReports = 300
+
+// underDir reports whether p is dir itself or inside it.
+func underDir(p, dir string) bool {
+	if dir == "" {
+		return false
+	}
+	p, dir = filepath.Clean(p), filepath.Clean(dir)
+	rel, err := filepath.Rel(dir, p)
+	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+}
+
+// reportExcluded keeps UI markups and the Read library (papers, cards,
+// reading list) out of Reports; docs opened from a chat still work because
+// docRoots() keeps those roots allowed.
+func reportExcluded(p string) bool {
+	rp := readKey(p)
+	if d := markupDir(); d != "" && (underDir(p, d) || underDir(rp, readKey(d))) {
+		return true
+	}
+	for _, r := range readRoots() {
+		if underDir(p, r) || underDir(rp, readKey(r)) {
+			return true
+		}
+	}
+	return false
+}
 
 func listReports() []reportEntry {
 	var out []reportEntry
@@ -103,8 +133,17 @@ func listReports() []reportEntry {
 				return nil
 			}
 			seen[p] = true
+			if reportExcluded(p) {
+				return nil
+			}
+			rel, _ := filepath.Rel(root.Path, p)
+			proj := filepath.Base(root.Path)
+			file := name
+			if i := strings.LastIndex(rel, string(filepath.Separator)); i > 0 {
+				proj = strings.SplitN(rel, string(filepath.Separator), 2)[0]
+			}
 			out = append(out, reportEntry{
-				Path: p, Name: name, Root: root.Path,
+				Path: p, Name: name, Root: root.Path, Project: proj, File: file,
 				Mtime: info.ModTime().Unix(), Size: info.Size(),
 			})
 			return nil
@@ -115,7 +154,7 @@ func listReports() []reportEntry {
 		out = out[:maxReports]
 	}
 	for i := range out {
-		out[i].Title = orgTitle(out[i].Path)
+		out[i].Title, out[i].Date = orgHead(out[i].Path)
 	}
 	return out
 }
@@ -126,11 +165,14 @@ func isDocName(name string) bool {
 	return strings.HasSuffix(n, ".org") || strings.HasSuffix(n, ".md")
 }
 
-// orgTitle returns #+TITLE, else the first heading, from the file's head.
-func orgTitle(p string) string {
+var reHeadDate = regexp.MustCompile(`\d{4}-\d{2}-\d{2}`)
+
+// orgHead returns #+TITLE (else the first heading) and #+DATE (YYYY-MM-DD)
+// from the file's head.
+func orgHead(p string) (title, date string) {
 	f, err := os.Open(p)
 	if err != nil {
-		return ""
+		return "", ""
 	}
 	defer f.Close()
 	sc := bufio.NewScanner(f)
@@ -138,14 +180,118 @@ func orgTitle(p string) string {
 	heading := ""
 	for i := 0; i < 80 && sc.Scan(); i++ {
 		line := strings.TrimSpace(sc.Text())
-		if len(line) > 8 && strings.EqualFold(line[:8], "#+title:") {
-			return strings.TrimSpace(line[8:])
+		if len(line) > 8 && strings.EqualFold(line[:8], "#+title:") && title == "" {
+			title = strings.TrimSpace(line[8:])
+		}
+		if len(line) > 7 && strings.EqualFold(line[:7], "#+date:") && date == "" {
+			date = reHeadDate.FindString(line[7:])
 		}
 		if heading == "" && (strings.HasPrefix(line, "* ") || strings.HasPrefix(line, "# ")) {
 			heading = strings.TrimSpace(strings.TrimLeft(line, "*# "))
 		}
+		if title != "" && date != "" && heading != "" {
+			break
+		}
 	}
-	return heading
+	if title == "" {
+		title = heading
+	}
+	return title, date
+}
+
+// orgTitle returns #+TITLE, else the first heading, from the file's head.
+func orgTitle(p string) string {
+	t, _ := orgHead(p)
+	return t
+}
+
+// --- warm cache: /api/reports never walks the disk on a request ---
+
+var (
+	reportsMu    sync.Mutex
+	reportsList  []reportEntry
+	reportsAt    time.Time
+	reportsWarms = false
+)
+
+func refreshReports() []reportEntry {
+	l := listReports()
+	reportsMu.Lock()
+	reportsList, reportsAt = l, time.Now()
+	reportsMu.Unlock()
+	return l
+}
+
+// cachedReports returns the last scanned list at once; only the very first
+// call (nothing warm yet) scans synchronously.
+func cachedReports() []reportEntry {
+	reportsMu.Lock()
+	l := reportsList
+	reportsMu.Unlock()
+	if l == nil {
+		return refreshReports()
+	}
+	return l
+}
+
+// startReportsCache keeps the Reports list warm in the background, like
+// the Read list (see main.go): the walk takes ~1 s cold.
+func startReportsCache() {
+	if reportsWarms {
+		return
+	}
+	reportsWarms = true
+	go func() {
+		for {
+			refreshReports()
+			time.Sleep(15 * time.Second)
+		}
+	}()
+}
+
+// sortReports orders a copy of the list: "written" by #+date then mtime
+// (missing dates fall back to the file's mtime), "az" by title/name, and
+// anything else "changed" (recent mtime first).
+func sortReports(list []reportEntry, mode string) []reportEntry {
+	out := append([]reportEntry(nil), list...)
+	switch mode {
+	case "written":
+		day := func(e reportEntry) string {
+			if e.Date != "" {
+				return e.Date
+			}
+			return time.Unix(e.Mtime, 0).Format("2006-01-02")
+		}
+		sort.SliceStable(out, func(i, j int) bool {
+			di, dj := day(out[i]), day(out[j])
+			if di != dj {
+				return di > dj
+			}
+			return out[i].Mtime > out[j].Mtime
+		})
+	case "az":
+		sort.SliceStable(out, func(i, j int) bool {
+			ti, tj := strings.ToLower(out[i].Title), strings.ToLower(out[j].Title)
+			if ti == "" {
+				ti = strings.ToLower(out[i].Name)
+			}
+			if tj == "" {
+				tj = strings.ToLower(out[j].Name)
+			}
+			if ti != tj {
+				return ti < tj
+			}
+			return out[i].Path < out[j].Path
+		})
+	default:
+		sort.SliceStable(out, func(i, j int) bool {
+			if out[i].Mtime != out[j].Mtime {
+				return out[i].Mtime > out[j].Mtime
+			}
+			return out[i].Path < out[j].Path
+		})
+	}
+	return out
 }
 
 func handleReports(w http.ResponseWriter, r *http.Request) {
@@ -157,7 +303,7 @@ func handleReports(w http.ResponseWriter, r *http.Request) {
 	for _, rt := range reportRoots() {
 		roots = append(roots, rt.Path)
 	}
-	reports := listReports()
+	reports := sortReports(cachedReports(), r.URL.Query().Get("sort"))
 	prewarmReports(reports, 12)
 	writeJSON(w, map[string]interface{}{"reports": reports, "roots": roots})
 }
