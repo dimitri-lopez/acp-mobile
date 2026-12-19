@@ -30,27 +30,27 @@ Each item: what he said, where it is, and the default fix. Mark items with @dl c
 
 * Reports
 From markup [[file:~/Dropbox/agent-markup/2026-12-18-232758.org][2026-12-18 23:27]] (7 pins).
-** TODO Load fast
+** DONE Load fast
 - Said (pin 1): "It took quite a while for the reports to load."
 - Measured: =/api/reports= takes 0.8–0.9 s on every call (it rescans the report folders each time); Read went from 2.1 s to 4 ms with a background-refreshed cache.
 - Default: same treatment: keep the list in memory, refresh it in the background, and the app shows its last list instantly while it refreshes.
-** TODO Sort: recent first, or by date
+** DONE Sort: recent first, or by date
 - Said (pin 1): "We should be able to sort in multiple ways too. By recency and date are probably the main ones?"
 - Ask: "recency" = last modified, "date" = the report's own =#+date:= (when it was written)? Default: a small sort toggle next to the filter, Modified ⇄ Written, plus A–Z.
-** TODO Project + file name instead of the full path
+** DONE Project + file name instead of the full path
 - Said (pin 2): "The filepath is often so long that it no longer becomes useful. Can I have the project name and the file name".
 - Default: =llm-plans / yang2014-filter-comparison= style: the nearest project or folder plus the file name, full path in the ⋯ / long-press.
-** TODO Drop the time from each row; more rows on screen
+** DONE Drop the time from each row; more rows on screen
 - Said (pins 5, 6): "I feel like we can put the time elsewhere? I feel like I want more items on the screen".
 - Default: rows become one title line + one small project/file line; the time lives in the date headers (Today, Yesterday…) and only shows as "2h" at the right of the title row if useful. Tighter card padding (13/16 → 8/12 px). About twice as many rows per screen.
-** TODO Keep UI markups out of Reports
+** DONE Keep UI markups out of Reports
 - Said (pin 3): "I feel like we don't want these UI markups to be everywhere yeah? I feel like that becomes bloat".
 - Default: markup reports leave the Reports list; they stay in =~/Dropbox/agent-markup/= and the chat they were sent to. Optional: a "Markups" filter chip if he ever wants them back.
-** TODO Papers and cards out of Reports, into a paper library
+** DONE Papers and cards out of Reports, into a paper library
 - Said (pin 4): "These cards we probably don't want either? They should be accessible from the paper? So the paper needs to be accessible somewhere? Maybe for the papers we could get a little preview or maybe the main figure pulled when the card gets created so we can have a library of papers? Thoughts? But the papers and the reports should be in different spots".
 - Default: Reports drops everything under the papers folder (paper.org, card.org, the reading list). Papers live only in Read, which becomes the library: each paper a tile with its main figure as a thumbnail (picked when the card is made: Fig. 1 or the first figure, saved as =thumb.png= beside the paper), title, authors · year, progress. The card opens from inside the paper (the Card/Paper toggle that exists), not as its own row.
 - Thought to discuss: a list view (current Read cards) vs a figure grid (library); default list with a thumbnail on the left, grid as a toggle.
-** TODO Squarer filter box
+** DONE Squarer filter box
 - Said (pin 7): "Can we get [the blockier] rounded here?" — the filter is a full pill (999 px).
 - Default: the same radius as cards (≈10 px); applies to every search/filter field (History search, Reports filter).
 
@@ -87,30 +87,30 @@ From markup [[file:~/Dropbox/agent-markup/2026-12-18-233000.org][2026-12-18 23:3
 
 * Read (library)
 From markup [[file:~/Dropbox/agent-markup/2026-12-18-234327.org][2026-12-18 23:43]] (10 pins).
-** TODO Year up front
+** DONE Year up front
 - Said (pin 7): "I need which year for all of the papers for sure. That isn't highlighted currently".
 - Default: the year as a small bold tag before the title (=2021=), or at the start of the meta line in the accent colour. Every card, always.
-** TODO Short author lists
+** DONE Short author lists
 - Said (pin 3): "large author lists will always be an issue, maybe we show a subset? Just the important ones?"
 - Default: first author + last author (usually the senior/PI): "Hines … Borchering", or "Hines et al." when there are more than 3; the full list in the expanded card / ⓘ sheet.
-** TODO Drop the figure count; rethink reading time
+** DONE Drop the figure count; rethink reading time
 - Said (pin 8): "No need to list the number of figures, can we brainstorm on what to do with the reading time?"
 - Options for reading time:
   1. Time left instead of total, once started ("12 min left"), shown only on Continue reading; unread cards show nothing. (default)
   2. A size class instead of minutes: short / medium / long (dots ●○○).
   3. Use it to plan: a "fits in 20 min" filter for a quick session, or an "Up next" sorted to fit a flight.
   4. Drop it entirely.
-** TODO Explain or drop the #N chip
+** DONE Explain or drop the #N chip
 - Pin 4: "what do these number?" — it's the position in =embers-reading-list.org='s suggested order. Default: drop the chip; Up next is already in that order. Optional small "1/10" in the section header.
-** TODO Rendered math in card text
+** DONE Rendered math in card text
 - Said (pin 1): "Can we get inline rendered latex here as well?" (=\(R_0\)= shows raw in the gist). Default: KaTeX in the gist and every list preview.
-** TODO Gist: more text, less chrome
+** DONE Gist: more text, less chrome
 - Said (pin 2): "I love the bullet points but I fear we lose some valuable space"; (pin 6) "'The question' is nice because it explains what is going on, but having the prefix on everything is annoying, maybe we instead switch to symbols as a short hand?"
 - Default: keep the three bullets but make the bullet itself the label, no indent: =?= the question/problem, =→= what they did, =★= the headline. Hanging bullets start at the text edge (≈14 px saved per line). Prefix words stripped in the app, not the files.
-** TODO Expand a card in place
+** DONE Expand a card in place
 - Said (pin 10): "I want an expand button for the card, so I can quickly expand and read more, like a comment section in say YouTube"; the "Card" button row today is mostly empty space.
 - Default: tap the gist (or a "More ▾" at its bottom) to expand the card in place: full gist, Read first, Questions, For EMBERS; tap again to fold. The empty footer row goes; "Card" becomes an icon in the title row.
-** TODO Long-press peek
+** DONE Long-press peek
 - Said (pin 9): "a feature similar to the preview seen in YouTube … when we long hold on it, it pops forward and becomes bigger taking more of the screen and showing more information, is that possible?"
 - Yes. Default: long-press lifts the card into a centred sheet (scale-up animation, background dims): main figure, full title, all authors, year, full gist, progress, and buttons Read · Card · Done. Release outside or swipe down to close. (Fits with the figure thumbnails from Reports → paper library.)
 
