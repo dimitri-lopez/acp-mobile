@@ -1289,3 +1289,83 @@ body.rd-peek-open { overflow: hidden; }
 .rd-peek-btn { flex: 1; height: 38px; padding: 0 10px; border-radius: calc(var(--radius-card) * .7); border: 1px solid var(--rim); background: var(--surface-2); color: var(--text); font: 600 calc(14px * var(--ts)) var(--font-ui); cursor: pointer; }
 .rd-peek-btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 /* === /pass-read === */
+
+/* === pass-home === Home + History UI pass (ui-pass.org): status line,
+   agent avatars, collapsible groups, view toggle, one-shot filter, square
+   search, icon source chips, compact usage rows, inline-markdown previews.
+   Theme tokens only; overrides of earlier rules live here. */
+.bar-sub { gap: 8px; }
+.bar-sub .st { display: inline-flex; align-items: center; gap: 4px; padding: 0; border: 0; background: none;
+  font: inherit; color: var(--muted); cursor: pointer; white-space: nowrap; }
+.bar-sub .st-w { display: none; }
+@media (min-width: 430px) { .bar-sub .st-w { display: inline; } }
+.bar-sub .st-work { color: var(--accent); }
+.bar-sub .st-work > .sym, .bar-sub .st-work::first-letter { }
+.bar-sub .st-need { color: var(--warn); }
+.bar-sub .st-work { animation: stPulse 1.6s ease-in-out infinite; }
+.bar-sub .st-pool { font-weight: 600; color: var(--lvc, var(--muted)); }
+.bar-sub .st-live { cursor: default; }
+@keyframes stPulse { 50% { opacity: .45; } }
+
+/* Real agent icons: Hermes avatar image, omp as a serif pi in the accent. */
+.blob.av { border-radius: var(--radius-btn); overflow: hidden; padding: 0; }
+.blob.av img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.blob.av.pi { font: 400 calc(27px * var(--ts))/1 Georgia, "DejaVu Serif", "Times New Roman", serif;
+  color: var(--accent); letter-spacing: 0; text-transform: none; padding-bottom: 2px; }
+.hh-agent .blob.av.pi { font-size: calc(28px * var(--ts)); }
+
+/* Inline markdown inside one-line previews. */
+.srow .p code, .card .ask code, .hh-line code, .hh-sum code, .hp-sum code {
+  font-family: var(--font-mono); font-size: .88em; color: var(--code); background: var(--code-bg);
+  border-radius: 4px; padding: 0 3px; }
+.srow .p b, .card .ask b, .hh-line b { font-weight: 600; color: var(--text); }
+.srow .meta { flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 1px; }
+.srow .ctx { font: 600 calc(12px * var(--ts)) var(--font-ui); color: var(--lvc, var(--muted)); font-variant-numeric: tabular-nums; }
+.srow .st-flag { flex: none; color: var(--warn); font-size: calc(15px * var(--ts)); line-height: 1; }
+.hrow .hh-sum { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+
+/* History: square search box, view toggle, one-shot filter, foldable groups. */
+.hh-search { border-radius: var(--radius-card); }
+.section-h .hh-filter-chip { margin-left: auto; padding: 1px 8px; border-radius: var(--radius-chip);
+  border: 1px solid var(--rim); background: transparent; color: var(--faint); cursor: pointer;
+  font: 600 calc(10.5px * var(--ts))/1.5 var(--font-ui); letter-spacing: .02em; text-transform: none; }
+.section-h .hh-filter-chip[aria-pressed="true"] { color: var(--accent); border-color: var(--accent-line); background: var(--accent-soft); }
+.hh-views { display: flex; gap: 4px; margin: 0 0 8px; padding: 3px; border-radius: var(--radius-card);
+  border: 1px solid var(--rim); background: var(--glass); }
+.hh-views button { flex: 1; padding: 5px 6px; border: 0; border-radius: calc(var(--radius-card) - 4px);
+  background: transparent; color: var(--muted); cursor: pointer;
+  font: 500 calc(12.5px * var(--ts)) var(--font-ui); white-space: nowrap; }
+.hh-views button.on { background: var(--surface-2); color: var(--text); font-weight: 600; }
+button.hh-agent { width: 100%; padding: 0; border: 0; background: none; color: var(--text); text-align: left; cursor: pointer; }
+button.hh-agent .name { flex: none; max-width: 55%; }
+button.hh-agent .tag { flex: 1; }
+.hh-chev { flex: none; margin-left: auto; color: var(--faint); font-size: calc(15px * var(--ts)); line-height: 1;
+  transition: transform .12s ease; }
+.folded > .hh-chev, .hh-day.folded .hh-chev { transform: rotate(-90deg); }
+button.hh-day { display: flex; align-items: center; gap: 6px; width: calc(100% - 19px); border: 0; background: none;
+  text-align: left; cursor: pointer; }
+button.hh-day .hh-chev { margin-left: 0; }
+.hh-src-ico { flex: none; display: inline-flex; width: 17px; height: 17px; align-items: center; justify-content: center; }
+.hh-src-ico svg { width: 15px; height: 15px; display: block; }
+.hh-src-ico.discord { color: var(--accent); }
+.hh-src-ico.emacs { color: var(--ok); }
+.hh-src-ico.cli { color: var(--muted); }
+.hh-src-ico.other { color: var(--faint); }
+.hh-src-ico.other svg { width: 9px; height: 9px; }
+
+/* Usage card: name + one cell per window the subscription has. */
+.uc-row { display: flex; align-items: flex-start; gap: 10px; }
+.uc-pool { flex: 0 0 82px; min-width: 0; padding-top: 1px; font: 600 calc(13px * var(--ts))/1.3 var(--font-ui);
+  color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.uc-cell { flex: 1; min-width: 0; }
+.uc-note { font: 400 calc(12px * var(--ts)) var(--font-ui); color: var(--faint); }
+.uc-w { font: 500 calc(10.5px * var(--ts)) var(--font-mono); color: var(--faint); }
+.uc-head .uc-t { letter-spacing: .1em; }
+.uc .uc-row { padding: 6px 0; }
+.hh-filter-chip[hidden] { display: none; }
+
+/* Preview sheet: cached two-sentence status and cost. */
+.hp-sum { margin: 0 0 8px; padding: 7px 10px; border-left: 2px solid var(--accent-line);
+  background: var(--accent-soft); border-radius: var(--radius-chip); color: var(--text);
+  font: 400 calc(13.5px * var(--ts))/1.45 var(--font-ui); }
+/* === /pass-home === */

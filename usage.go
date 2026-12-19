@@ -36,10 +36,12 @@ import (
 // ------------------------------------------------------------- config
 
 type usagePoolDef struct {
-	ID     string   `json:"id"`
-	Label  string   `json:"label"`
-	Args   []string `json:"args"`   // omp arguments
-	Agents []string `json:"agents"` // who draws from this pool (display only)
+	ID       string   `json:"id"`
+	Label    string   `json:"label"`
+	Args     []string `json:"args"`               // omp arguments
+	Provider string   `json:"provider,omitempty"` // omp usage report provider (default anthropic)
+	Optional bool     `json:"optional,omitempty"` // hide the pool when omp has no report for it
+	Agents   []string `json:"agents"`             // who draws from this pool (display only)
 }
 
 type usageConfig struct {
@@ -55,6 +57,10 @@ var defaultUsagePools = []usagePoolDef{
 		Agents: []string{"Hermes gateway (Discord)", "Hermes in Emacs (ACP)", "omp (default profile)"}},
 	{ID: "neu", Label: "NEU", Args: []string{"--profile", "neu", "usage", "--json"},
 		Agents: []string{"Hermes subagents (delegate_task)", "omp --profile neu"}},
+	// omp reads the OpenCode Go plan's windows (rolling 5-hour, weekly,
+	// monthly) from its own provider report; no separate opencode CLI call.
+	{ID: "opencode-go", Label: "OpenCode Go", Args: []string{"usage", "--json"}, Provider: "opencode-go", Optional: true,
+		Agents: []string{"opencode-go models (DeepSeek V4.1 Flash …)"}},
 }
 
 func loadUsageConfig() usageConfig {
@@ -132,6 +138,8 @@ func windowLabel(id, fallback string) string {
 		return "5-hour"
 	case "7d":
 		return "7-day"
+	case "monthly":
+		return "monthly"
 	}
 	if fallback != "" {
 		return fallback
@@ -141,13 +149,23 @@ func windowLabel(id, fallback string) string {
 
 // parseOmpUsage keeps the Anthropic (Claude) limits of one omp report.
 func parseOmpUsage(data []byte) (limits []usageLimit, fetchedAt int64, err error) {
+	return parseOmpUsageFor(data, "anthropic")
+}
+
+// parseOmpUsageFor keeps the limits of the provider's report in omp's
+// `usage --json` output ("anthropic" for the Claude pools, "opencode-go"
+// for the OpenCode Go plan).
+func parseOmpUsageFor(data []byte, provider string) (limits []usageLimit, fetchedAt int64, err error) {
+	if provider == "" {
+		provider = "anthropic"
+	}
 	var u ompUsageJSON
 	if err := json.Unmarshal(data, &u); err != nil {
 		return nil, 0, err
 	}
 	found := false
 	for _, r := range u.Reports {
-		if r.Provider != "anthropic" {
+		if r.Provider != provider {
 			continue
 		}
 		found = true
@@ -170,7 +188,7 @@ func parseOmpUsage(data []byte) (limits []usageLimit, fetchedAt int64, err error
 		fetchedAt = u.GeneratedAt
 	}
 	if !found {
-		return nil, fetchedAt, fmt.Errorf("no anthropic report")
+		return nil, fetchedAt, fmt.Errorf("no %s report", provider)
 	}
 	return limits, fetchedAt, nil
 }
@@ -460,7 +478,7 @@ func (u *usageTracker) refresh(ctx context.Context) {
 			out, err := u.run(cctx, def.Args)
 			r := res{def: def, err: err}
 			if err == nil {
-				r.limits, r.at, r.err = parseOmpUsage(out)
+				r.limits, r.at, r.err = parseOmpUsageFor(out, def.Provider)
 			}
 			results[i] = r
 		}(i, def)
@@ -479,6 +497,11 @@ func (u *usageTracker) refresh(ctx context.Context) {
 		}
 		p.ID, p.Label, p.Agents = r.def.ID, r.def.Label, r.def.Agents
 		if r.err != nil {
+			if r.def.Optional && strings.HasPrefix(r.err.Error(), "no ") {
+				// An optional subscription the account does not have: no row.
+				p.Error, p.Limits, p.FetchedAt = "", nil, 0
+				continue
+			}
 			p.Error = r.err.Error()
 			log.Printf("usage: %s: %v", r.def.ID, r.err)
 			continue
@@ -628,6 +651,9 @@ func (u *usageTracker) snapshot() usageResponse {
 	r := usageResponse{Alerts: cfg.UsageAlerts, Now: now.UnixMilli()}
 	for _, def := range cfg.UsagePools {
 		if p := u.pools[def.ID]; p != nil {
+			if def.Optional && len(p.Limits) == 0 && p.Error == "" {
+				continue
+			}
 			cp := *p
 			cp.Limits = append([]usageLimit(nil), p.Limits...)
 			r.Pools = append(r.Pools, cp)

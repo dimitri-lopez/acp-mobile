@@ -515,6 +515,7 @@ type sessionInfo struct {
 	State        string `json:"state,omitempty"` // "permission", "working", "idle"
 	LastUser     string `json:"lastUser,omitempty"`
 	LastAgent    string `json:"lastAgent,omitempty"`
+	Summary      string `json:"summary,omitempty"` // cached two-sentence status (status.go)
 	// Resuming: matched to a pending api/resume before its replay names the
 	// session (see matchPendingResumes); the history is still loading.
 	Resuming bool `json:"resuming,omitempty"`
@@ -531,6 +532,8 @@ func handleSessions(w http.ResponseWriter, r *http.Request) {
 	sessions := probeAll(ctx)
 	matchPendingResumes(r.Context(), sessions)
 	fillHermesTitles(r.Context(), sessions)
+	attachSessionSummaries(r.Context(), sessions)
+	noteSessionTurns(sessions)
 	rememberLive(sessions)
 
 	w.Header().Set("Content-Type", "application/json")
@@ -592,7 +595,7 @@ func probeSocket(sockPath string, pid int) sessionInfo {
 
 	info.Cwd = processCwd(pid)
 	if info.Cwd != "" {
-		info.Project = filepath.Base(info.Cwd)
+		info.Project = projectFromCwd(info.Cwd)
 	}
 
 	conn, err := net.DialTimeout("unix", sockPath, 500*time.Millisecond)
@@ -635,7 +638,7 @@ func probeSocket(sockPath string, pid int) sessionInfo {
 	if info.Cwd == "" && info.BufferName != "" {
 		if cwd := emacsBufferCwd(pid, info.BufferName); cwd != "" {
 			info.Cwd = cwd
-			info.Project = filepath.Base(cwd)
+			info.Project = projectFromCwd(cwd)
 		}
 	}
 	return info
@@ -781,7 +784,7 @@ func summarizeReplay(info *sessionInfo, lines [][]byte) {
 			}
 			if res.Cwd != "" {
 				info.Cwd = res.Cwd
-				info.Project = filepath.Base(info.Cwd)
+				info.Project = projectFromCwd(info.Cwd)
 			}
 			if res.StopReason != "" {
 				busy = false

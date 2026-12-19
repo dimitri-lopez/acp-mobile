@@ -43,7 +43,7 @@ func fillHermesTitles(ctx context.Context, sessions []sessionInfo) {
 	for rows.Next() {
 		var id, t string
 		if rows.Scan(&id, &t) == nil && strings.TrimSpace(t) != "" {
-			titles[id] = strings.TrimSpace(t)
+			titles[id] = stripTitleVerb(strings.TrimSpace(t))
 		}
 	}
 	for i := range sessions {

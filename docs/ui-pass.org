@@ -61,39 +61,39 @@ From markup [[file:~/Dropbox/agent-markup/2026-12-18-234327.org][2026-12-18 23:4
 
 * Home
 From markup [[file:~/Dropbox/agent-markup/2026-12-18-235058.org][2026-12-18 23:50]] (11 pins).
-** TODO Status line: symbols and colour
+** DONE Status line: symbols and colour
 - Said (markup [[file:~/Dropbox/agent-markup/2026-12-18-235336.org][2026-12-18 23:53]], pin 1): "This could be tweaked so it is more informative maybe with color and some symbols?" ("2 sessions · 1 need you · 1 working").
 - Default: coloured counts that are also buttons: =● 1= working (accent, pulsing), =⚑ 1= needs you (warn colour; tap opens the waiting sheet), =○ 2= live; plus the busiest usage pool when it's ≥40% (=⚡ 19%=). Zero counts are hidden.
-** TODO Markdown in previews
+** DONE Markdown in previews
 - Seen in the same screenshot: the Needs-you card shows "say **go**" with raw asterisks. Default: render inline markdown (bold, italics, code) in every one-line preview, or strip the markers.
-** TODO Usage card: general usage, no empty NEU 7d, add OpenCode Go
+** DONE Usage card: general usage, no empty NEU 7d, add OpenCode Go
 - Said (pins 3, 11): "I never have a 7d one for neu, can we redesign around that? I also want to add my OpenCode Go sub, would we be able to add that usage there too?"; "Just general usage would be good" (on the "Claude usage" heading).
 - Default: heading "Usage"; one compact row per subscription, showing only the windows it has: Personal (5h · 7d), NEU (5h), OpenCode Go (whatever its plan reports). Each row: name, a thin bar per window, %, and the warning text only when a projection is near 100%.
 - To check: where OpenCode Go usage can be read (opencode CLI stats, its local data, or the provider dashboard/API). If there's no quota API, show spend or request counts from local logs instead.
-** TODO Collapsible agent groups and day groups
+** DONE Collapsible agent groups and day groups
 - Said (pins 1, 4): "Can we get these collapsible" (Hermes · 30+ sessions); "This should be collapsible too" (TODAY).
 - Default: tap a group or day header to fold it; folded state remembered per device. Days older than today start folded.
-** TODO Real agent icons: Hermes and omp
+** DONE Real agent icons: Hermes and omp
 - Said (pin 2): "Can I get an icon for Hermes? Let's do the default anime girl one for now, also fontify omp with the big pi would you?"
 - Default: Hermes' default avatar image (from the Hermes app / docs assets, bundled locally), round-squared; omp as a large serif π glyph in the accent colour. Used in History groups and Live rows (replaces the "H" / "HA" blobs).
-** TODO Square search box
+** DONE Square search box
 - Pin 5: "rectangle corners!!" → History search gets the card radius (with Reports filter).
-** TODO Titles without "Resume …"
+** DONE Titles without "Resume …"
 - Said (pin 6): "I don't want the 'Resume' in the title, it's just not an effective title" ("Resume embers preprint work from P14s").
 - Default: strip leading verbs like Resume/Continue/Read from shown titles ("Embers preprint work from P14s"), and teach the auto-titler (or a re-title of old sessions via =hermes sessions rename=) to name the topic, not the action. Ask: re-title existing sessions in bulk? Default: only strip in the app.
-** TODO Two-sentence "where it is" summary per session
+** DONE Two-sentence "where it is" summary per session
 - Said (pin 9): "Maybe a 2 sentence summary of where it is, what we have now isn't super useful" (the row shows the start of the last reply).
 - Default: a cached 2-sentence status per session ("Cataloguing UI markups into ui-pass.org; waiting for go."), written by a cheap model after each turn ends and stored by session id; shown in Live and History rows, 2 lines max. Cost: one small call per finished turn (NEU or OpenCode Go pool).
-** TODO Cost off the rows
+** DONE Cost off the rows
 - Said (pin 10): "I like this but let us live it somewhere else, we don't have a ton of space and this is taking away from more important things".
 - Default: rows keep only the age; cost moves to the session's usage sheet and the preview.
-** TODO Source chips: clearer, smaller
+** DONE Source chips: clearer, smaller
 - Pin 8: "remind me what CLI means?" — sessions started with =hermes chat= in a terminal (vs Emacs / Discord). Mine are mostly agent test runs.
 - Default: replace text chips with tiny icons (Discord logo, Emacs logo, >_ for terminal), and hide test/one-shot sessions (=--oneshot=) from History by default.
-** TODO By-project view
+** DONE By-project view
 - Said (pin 7): "Maybe we get a by projects view as well?"
 - Default: a toggle at the top of History: By agent · By project · By day. Project = the session's working directory mapped to the projects table (embers-preprint, acp-mobile, dotfiles, …), "Other" for the rest.
-** TODO Rows: title, state, context %, age
+** DONE Rows: title, state, context %, age
 - Default: agent name becomes a small avatar; cwd only inside the session.
 
 * New session
@@ -106,7 +106,7 @@ From markup [[file:~/Dropbox/agent-markup/2026-12-18-235058.org][2026-12-18 23:5
 - Default: hold the mic, Whisper on the vps transcribes into the composer; tap send (steers when busy), long-press queues; audio kept beside the transcript.
 
 * History
-** TODO Rows: title, date, one-line snippet; cost moves into the preview
+** DONE Rows: title, date, one-line snippet; cost moves into the preview
 
 * Direction
 - Said (pin 2 of 23:53, on the "Home" title): "I feel like more and more this will become my compute interface, my 'emacs' for my phone, so this becomes the agent-shell hub".
