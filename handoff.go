@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"html"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -28,13 +29,43 @@ func androidPackage() string {
 // browser view.
 func serveAppHandoff(w http.ResponseWriter, r *http.Request, q url.Values) {
 	host := r.Host
-	stay := url.Values{}
-	for k, v := range q {
-		stay[k] = v
+	// Try this server's app first, then the other build, then the browser.
+	pkgs := []string{androidPackage(), "dev.dimitri.agent.beta"}
+	if pkgs[0] == pkgs[1] {
+		pkgs[1] = "dev.dimitri.agent"
 	}
-	stay.Set("stay", "1")
-	fallback := "https://" + host + r.URL.Path + "?" + stay.Encode()
-	intent := "intent://" + host + "/?" + q.Encode() + "#Intent;scheme=https;package=" + androidPackage() +
+	step := 0
+	if q.Get("try") == "1" {
+		step = 1
+	}
+	next := url.Values{}
+	for k, v := range q {
+		if k != "try" {
+			next[k] = v
+		}
+	}
+	if step == 0 {
+		next.Set("try", "1")
+	} else {
+		next.Set("stay", "1")
+	}
+	fallback := "https://" + host + r.URL.Path + "?" + next.Encode()
+	clean := url.Values{}
+	for k, v := range q {
+		if k != "try" {
+			clean[k] = v
+		}
+	}
+	// Each build only claims links to its own server (stable :8443, beta :8445).
+	appHost := host
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		port := "8443"
+		if strings.HasSuffix(pkgs[step], ".beta") {
+			port = "8445"
+		}
+		appHost = net.JoinHostPort(h, port)
+	}
+	intent := "intent://" + appHost + "/?" + clean.Encode() + "#Intent;scheme=https;package=" + pkgs[step] +
 		";S.browser_fallback_url=" + url.QueryEscape(fallback) + ";end"
 	name := q.Get("doc")
 	if i := strings.LastIndex(name, "/"); i >= 0 {
