@@ -97,7 +97,7 @@
   function start() {
     if (mk.on) return;
     const app = A();
-    if (app && app.closeSheetNow) app.closeSheetNow();
+    // Open popups (settings, usage, menus) stay: they can be marked up too.
     if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
     Object.assign(mk, { on: true, mode: 'pin', pins: [], strokes: [], undo: [], active: -1, stroke: null, shot: null, shotKind: '', rules: null });
     root.hidden = false;
@@ -114,7 +114,7 @@
     closeNote();
     root.hidden = true;
     root.classList.remove('mk-capturing');
-    document.body.classList.remove('mk-on');
+    document.body.classList.remove('mk-on', 'mk-send');
     pinsEl.textContent = '';
     boxes.textContent = '';
     canvas.getContext('2d').clearRect(0, 0, canvas.width, canvas.height);
@@ -727,6 +727,7 @@
     renderPinList();
     renderTargets(defaultTarget(targets()));
     sheet.classList.remove('done');
+    document.body.classList.add('mk-send');
     app.openSheet('sheet-markup');
     // Refresh the live list in the background.
     app.refreshSessions().then(() => { if (!mk.sending && sheet.classList.contains('open') && !sheet.classList.contains('done')) renderTargets(mk.target && targets().some(s => s.pid === mk.target) ? mk.target : defaultTarget(targets())); });
@@ -777,7 +778,7 @@
     if (openPath) app.openDoc(openPath);
   }
   $('mks-open').addEventListener('click', () => finish(mk.savedPath));
-  $('mks-back').addEventListener('click', () => { if (sheet.classList.contains('done')) finish(); else A().closeSheet(); });
+  $('mks-back').addEventListener('click', () => { if (sheet.classList.contains('done')) finish(); else { document.body.classList.remove('mk-send'); A().closeSheet(); } });
 
   // --------------------------------------------------------- entry points
 

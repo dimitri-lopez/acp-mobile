@@ -150,6 +150,45 @@
 
   // -------------------------------------------------------------- sessions
 
+
+  // Line icons (24px grid, stroke) instead of emoji/unicode glyphs, which
+  // render inconsistently and look noisy on Android.
+  const ICON_PATHS = {
+    edit: '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/>',
+    copy: '<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>',
+    ext: '<path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>',
+    x: '<path d="M18 6 6 18"/><path d="M6 6l12 12"/>',
+    info: '<circle cx="12" cy="12" r="9"/><path d="M12 16v-5"/><path d="M12 8h.01"/>',
+    check: '<path d="M20 6 9 17l-5-5"/>',
+    refresh: '<path d="M3 12a9 9 0 0 1 15-6.7L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-15 6.7L3 16"/><path d="M8 16H3v5"/>',
+    flag: '<path d="M5 21V4h11l-2 4 2 4H5"/>',
+    search: '<circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/>',
+    list: '<path d="M9 6h12"/><path d="M9 12h12"/><path d="M9 18h12"/><path d="M4 6h.01"/><path d="M4 12h.01"/><path d="M4 18h.01"/>',
+    file: '<path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/>',
+    right: '<path d="m9 18 6-6-6-6"/>',
+    down: '<path d="m6 9 6 6 6-6"/>',
+    plus: '<path d="M12 5v14"/><path d="M5 12h14"/>',
+    term: '<path d="m5 17 5-5-5-5"/><path d="M12 19h7"/>',
+    move: '<path d="M7 7h11l-3-3"/><path d="M17 17H6l3 3"/>',
+    fetch: '<path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/>',
+    think: '<circle cx="6" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="18" cy="12" r="1"/>',
+    dot: '<circle cx="12" cy="12" r="4" fill="currentColor" stroke="none"/>',
+    ring: '<circle cx="12" cy="12" r="4.5"/>',
+  };
+  const GLYPH_ICON = { '✎': 'edit', '✐': 'edit', '⧉': 'copy', '❏': 'copy', '↗': 'ext', '✕': 'x', 'ⓘ': 'info', '✓': 'check',
+    '↻': 'refresh', '↺': 'refresh', '⚑': 'flag', '⌕': 'search', '☰': 'list', '▤': 'file', '›': 'right', '▸': 'right', '▾': 'down',
+    '+': 'plus', '●': 'dot', '○': 'ring', '$': 'term', '⇄': 'move', '⇣': 'fetch', '∴': 'think', '⌫': 'x', '◇': 'refresh', '•': 'dot' };
+  function svgIcon(name, cls) {
+    const p = ICON_PATHS[name];
+    return p ? '<svg class="li' + (cls ? ' ' + cls : '') + '" viewBox="0 0 24 24" aria-hidden="true">' + p + '</svg>' : '';
+  }
+  function icoHTML(g) {
+    if (!g) return '';
+    if (ICON_PATHS[g]) return svgIcon(g);
+    const n = GLYPH_ICON[g];
+    return n ? svgIcon(n) : esc(g);
+  }
+
   let sessions = [];
   let sessionsLoadedAt = 0;
 
@@ -248,11 +287,11 @@
     const working = ord.filter(s => s.state === 'working').length;
     const waiting = ord.filter(needsYou).length;
     let h = '';
-    if (working) h += '<button type="button" class="st st-work" id="st-work" aria-label="' + working + ' working">● ' + working + '<span class="st-w"> working</span></button>';
-    if (waiting) h += '<button type="button" class="st st-need" id="st-need" aria-label="' + waiting + ' need you">⚑ ' + waiting + '<span class="st-w"> needs you</span></button>';
-    h += '<span class="st st-live" aria-label="' + ord.length + ' live">○ ' + ord.length + '<span class="st-w"> live</span></span>';
+    if (waiting) h += '<button type="button" class="st st-need" id="st-need" aria-label="' + waiting + ' need you"><i class="st-d"></i>' + waiting + '<span class="st-w"> need you</span></button>';
+    if (working) h += '<button type="button" class="st st-work" id="st-work" aria-label="' + working + ' working"><i class="st-d"></i>' + working + '<span class="st-w"> working</span></button>';
+    h += '<span class="st st-live" aria-label="' + ord.length + ' live"><i class="st-d"></i>' + ord.length + '<span class="st-w"> live</span></span>';
     const mx = usMaxPct();
-    if (mx && mx.pct >= 40) h += '<button type="button" class="st st-pool lv' + usLevel(mx.pct) + '" id="st-pool" aria-label="highest usage pool ' + usPct(mx.pct) + '">⚡ ' + usPct(mx.pct) + '</button>';
+    if (mx && mx.pct >= 40) h += '<button type="button" class="st st-pool lv' + usLevel(mx.pct) + '" id="st-pool" aria-label="highest usage pool ' + usPct(mx.pct) + '">' + esc(mx.short || 'usage') + ' ' + usPct(mx.pct) + '</button>';
     sub.innerHTML = h;
     const need = $('st-need'); if (need) need.addEventListener('click', e => { e.stopPropagation(); openWaiting(); });
     const work = $('st-work'); if (work) work.addEventListener('click', e => { e.stopPropagation(); $('dash-list').scrollTo({ top: 0, behavior: 'smooth' }); });
@@ -260,7 +299,7 @@
   }
   function usMaxPct() {
     let best = null;
-    for (const p of (us.data && us.data.pools) || []) for (const l of p.limits || []) if (l && (best === null || l.pct > best.pct)) best = { pct: l.pct, pool: p };
+    for (const p of (us.data && us.data.pools) || []) for (const l of p.limits || []) if (l && (best === null || l.pct > best.pct)) best = { pct: l.pct, pool: p, short: p.label };
     return best;
   }
   // === /pass-home: status line ===
@@ -364,7 +403,7 @@
     const pct = liveCtxPct(s);
     let stateIco = '';
     if (working) stateIco = '<span class="dot"></span>';
-    else if (perm || isUnread(s)) stateIco = '<span class="st-flag" aria-label="needs you">⚑</span>';
+    else if (perm || isUnread(s)) stateIco = '<span class="st-flag" aria-label="needs you">' + svgIcon('flag') + '</span>';
     r.innerHTML = stateIco + '<div class="body"><div class="t">' + esc(sessionName(s)) + '</div>' +
       (preview ? '<div class="p">' + mdInline(preview) + '</div>' : '') + '</div>' +
       '<span class="meta">' + (pct != null ? '<span class="ctx lv' + usLevel(pct) + '">' + Math.round(pct) + '%</span>' : '') +
@@ -410,7 +449,7 @@
         continue;
       }
       const b = el('button', 'row' + (r.danger ? ' danger' : ''));
-      b.innerHTML = '<span class="ico">' + esc(r.ico || '') + '</span><span class="lbl">' + esc(r.label) +
+      b.innerHTML = '<span class="ico">' + icoHTML(r.ico || '') + '</span><span class="lbl">' + esc(r.label) +
         (r.sub ? '<small>' + esc(r.sub) + '</small>' : '') + '</span>' + (r.val ? '<span class="val">' + esc(r.val) + '</span>' : '');
       b.addEventListener('click', () => {
         if (r.keep) { r.act(); return; }
@@ -1313,7 +1352,7 @@
         d.querySelector('.act-quote').addEventListener('click', () => { setQuote(quoteFromItem(it)); promptEl.focus(); });
         break;
       case 'thought':
-        d = el('div', 'item tool thought', '<button class="tool-row" type="button"><span class="tool-ico">∴</span><span class="tool-title">Thinking</span><span class="tool-st"></span></button>');
+        d = el('div', 'item tool thought', '<button class="tool-row" type="button"><span class="tool-ico">' + svgIcon('think') + '</span><span class="tool-title">Thinking</span><span class="tool-st"></span></button>');
         d.querySelector('.tool-row').addEventListener('click', () => { it.expanded = !it.expanded; updateItem(it); });
         break;
       case 'tool':
@@ -1363,7 +1402,7 @@
         break;
       }
       case 'tool': {
-        d.querySelector('.tool-ico').textContent = KIND_ICON[it.toolKind] || '•';
+        d.querySelector('.tool-ico').innerHTML = icoHTML(KIND_ICON[it.toolKind] || '•');
         d.querySelector('.tool-title').textContent = toolTitle(it);
         d.querySelector('.tool-st').className = 'tool-st ' + (it.status || '');
         let body = d.querySelector('.tool-body');
@@ -1479,7 +1518,7 @@
       if (c.type === 'diff') detail = '<div class="detail">' + diffHTML(c) + '</div>';
       else if (c.type === 'content' && c.content && c.content.text) detail = '<div class="detail md"></div>';
     }
-    d.innerHTML = '<div class="perm-h"><span class="ico">⚑</span><span>' + esc(title) + '</span></div>' +
+    d.innerHTML = '<div class="perm-h"><span class="ico">' + svgIcon('flag') + '</span><span>' + esc(title) + '</span></div>' +
       (sub ? '<div class="sub">' + esc(sub) + '</div>' : '') + detail +
       (p.resolved ? '<div class="outcome">→ ' + esc(p.resolved) + '</div>'
         : p.interactive ? '<div class="outcome">Answer with the buttons below ↓</div>' : '<div class="choices"></div>');
@@ -1536,7 +1575,7 @@
     const p = pendingPerm();
     if (p) {
       const { title, options } = permSummary(p);
-      belt.appendChild(el('div', 'belt-h', '⚑ ' + esc(title)));
+      belt.appendChild(el('div', 'belt-h', svgIcon('flag') + ' ' + esc(title)));
       for (const o of options) belt.appendChild(choiceButton(p, o));
       belt.hidden = false;
       return;
@@ -1875,7 +1914,7 @@
     if (!w.length) list.appendChild(el('div', 'empty', '<b>Nothing waiting</b>No agent needs you right now.'));
     for (const s of w) {
       const b = el('button', 'row');
-      b.innerHTML = '<span class="ico">' + (s.state === 'permission' ? '⚑' : '●') + '</span><span class="lbl">' + esc(sessionName(s)) +
+      b.innerHTML = '<span class="ico">' + svgIcon(s.state === 'permission' ? 'flag' : 'dot') + '</span><span class="lbl">' + esc(sessionName(s)) +
         '<small>' + esc(s.state === 'permission' ? 'Permission requested' : (s.lastAgent || 'Finished')) + '</small></span>';
       b.addEventListener('click', () => navigate({ view: 'chat', pid: s.pid }, state.view === 'chat'));
       list.appendChild(b);
@@ -3790,30 +3829,29 @@
 
   function usageSheet() {
     const d = us.data || { pools: [] };
+    // Quiet by design: one line per window (name · bar · % · resets in),
+    // a warning only when the window is on track to hit 100% before reset.
     $('us-sub').textContent = d.error ? 'Error: ' + d.error
-      : (d.lastFetched ? 'Updated ' + usAt(d.lastFetched) + (d.stale ? ' (stale)' : '') : 'Loading…') +
-        ' · refreshes every 5 min · alerts at ' + (d.alerts || [40, 60]).join('% and ') + '%';
+      : d.lastFetched ? 'Updated ' + usAt(d.lastFetched) + (d.stale ? ' (stale)' : '') : 'Loading…';
     let h = '';
     for (const p of d.pools || []) {
-      h += '<div class="us-pool"><div class="us-ph"><span class="us-pn">' + esc(p.label) + '</span><span class="us-pa">' + esc((p.agents || []).join(' · ')) + '</span></div>';
+      if (!(p.limits || []).length && !p.error) continue;
+      h += '<div class="us-pool"><div class="us-pn">' + esc(p.label) + '</div>';
       if (p.error) h += '<div class="us-err">' + esc(p.error) + '</div>';
       for (const l of p.limits || []) {
         const lv = usLevel(l.pct);
-        const proj = l.projectedAtReset != null && l.projectedAtReset > l.pct ? Math.min(100, l.projectedAtReset) : 0;
-        h += '<div class="us-lim lv' + lv + '"><div class="us-lh"><span>' + esc(l.label) + '</span><span class="us-big">' + usPct(l.pct) + '</span></div>' +
-          '<div class="ubar big">' + (proj ? '<b style="width:' + proj + '%"></b>' : '') + '<i style="width:' + Math.min(100, l.pct) + '%"></i>' +
-          (d.alerts || []).map(a => '<u style="left:' + a + '%"></u>').join('') + '</div>' +
-          '<div class="us-note">' + (l.resetsAt ? 'Resets ' + esc(usAt(l.resetsAt)) + ' · in ' + usLeft(l.resetsAt - Date.now()) : '') + '</div>' +
-          '<div class="us-note">' + usBurn(l) + '</div></div>';
+        const left = l.resetsAt ? usLeft(l.resetsAt - Date.now()) : '';
+        const hot = l.hitsFullAt && l.resetsAt && l.hitsFullAt < l.resetsAt;
+        h += '<div class="us-row lv' + lv + '"><span class="us-w">' + esc(l.label.replace(/^Claude\s+/i, '')) + '</span>' +
+          '<span class="ubar"><i style="width:' + Math.min(100, l.pct) + '%"></i></span>' +
+          '<span class="us-p">' + usPct(l.pct) + '</span><span class="us-r">' + (left ? esc(left) : '') + '</span></div>' +
+          (hot ? '<div class="us-hot">hits 100% in ' + usLeft(l.hitsFullAt - Date.now()) + '</div>' : '');
       }
-      if (!(p.limits || []).length && !p.error) h += '<div class="us-note">No limits reported for this plan.</div>';
       h += '</div>';
     }
     if (d.spend && d.spend.length) {
-      const name = { personal: 'Personal', neu: 'NEU', other: 'Other providers' };
-      h += '<div class="us-spend"><div class="us-sh">Hermes today, API-equivalent</div>' +
-        d.spend.map(s => '<div class="us-kv"><span>' + esc(name[s.pool] || s.pool) + '</span><span>' + usMoney(s.costUsd) + ' <small>' + s.calls + ' calls</small></span></div>').join('') +
-        '<div class="us-note">Subscription pools: costs are estimates, not bills.</div></div>';
+      const tot = d.spend.reduce((a, s) => a + (s.costUsd || 0), 0);
+      h += '<div class="us-foot">Hermes today ≈ ' + usMoney(tot) + ' API-equivalent</div>';
     }
     $('us-body').innerHTML = h || '<div class="us-note">Loading…</div>';
   }

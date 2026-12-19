@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"net/http"
@@ -62,7 +63,11 @@ func openStateDB(path string) (*sql.DB, error) {
 	if err != nil {
 		return nil, err
 	}
-	db.SetMaxOpenConns(4)
+	db.SetMaxOpenConns(8)
+	// Recycle connections: a connection stuck on a lock or an old snapshot
+	// must not keep the pool exhausted for the life of the process.
+	db.SetConnMaxLifetime(time.Minute)
+	db.SetConnMaxIdleTime(30 * time.Second)
 	return db, nil
 }
 
@@ -71,6 +76,31 @@ var (
 	historyDB   *sql.DB
 	historyPath string
 )
+
+// resetHistoryDB drops the shared handle after a timeout so the next request
+// opens a fresh pool instead of queueing behind stuck connections.
+func resetHistoryDB() {
+	historyDBMu.Lock()
+	old := historyDB
+	historyDB, historyPath = nil, ""
+	historyDBMu.Unlock()
+	if old != nil {
+		go old.Close()
+	}
+}
+
+func handleDBStats(w http.ResponseWriter, r *http.Request) {
+	historyDBMu.Lock()
+	db := historyDB
+	historyDBMu.Unlock()
+	if db == nil {
+		writeJSON(w, map[string]string{"db": "closed"})
+		return
+	}
+	s := db.Stats()
+	writeJSON(w, map[string]interface{}{"open": s.OpenConnections, "inUse": s.InUse, "idle": s.Idle,
+		"waitCount": s.WaitCount, "waitMs": s.WaitDuration.Milliseconds(), "maxLifetimeClosed": s.MaxLifetimeClosed})
+}
 
 func getHistoryDB() (*sql.DB, error) {
 	historyDBMu.Lock()
@@ -831,7 +861,10 @@ func handleHistory(w http.ResponseWriter, r *http.Request) {
 		} else {
 			hermes, err = queryHermesHistory(ctx, db, hq, time.Now())
 			if err != nil {
-				log.Printf("history: %v", err)
+				log.Printf("history: %v (db %+v)", err, db.Stats())
+				if errors.Is(err, context.DeadlineExceeded) {
+					resetHistoryDB()
+				}
 				writeJSONError(w, http.StatusInternalServerError, "history query: "+err.Error())
 				return
 			}
