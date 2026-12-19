@@ -182,6 +182,17 @@
   const STATUS_ACK = /^\s*(⏩|⏸️?|⏹️?|⏳|⚠️?|✅|❌|📥|🔁|ℹ️?)\uFE0F?\s*/u;
   const STATUS_ICON = { '⏩': 'right', '⏸': 'ring', '⏸️': 'ring', '⏹': 'x', '⏹️': 'x', '⏳': 'think', '⚠': 'flag', '⚠️': 'flag',
     '✅': 'check', '❌': 'x', '📥': 'fetch', '🔁': 'refresh', 'ℹ': 'info', 'ℹ️': 'info' };
+  // Session-list previews: Hermes status acks ("⏩ Steer queued for the
+  // active turn: …") become a small text tag instead of an emoji.
+  const ACK_TAGS = [[/^Steer queued for the active turn:\s*/i, 'Steered'], [/^Queued for the next turn:\s*/i, 'Queued'],
+    [/^Interrupt(ed)?[^:]*:\s*/i, 'Stopped']];
+  function rowPreview(text) {
+    const m = STATUS_ACK.exec(text || '');
+    if (!m) return mdInline(text);
+    let rest = text.slice(m[0].length), tag = '';
+    for (const [re, t] of ACK_TAGS) if (re.test(rest)) { tag = t; rest = rest.replace(re, ''); break; }
+    return (tag ? '<span class="ack-tag">' + tag + '</span>' : '') + mdInline(rest);
+  }
   function svgIcon(name, cls) {
     const p = ICON_PATHS[name];
     return p ? '<svg class="li' + (cls ? ' ' + cls : '') + '" viewBox="0 0 24 24" aria-hidden="true">' + p + '</svg>' : '';
@@ -409,7 +420,7 @@
     if (working) stateIco = '<span class="dot"></span>';
     else if (perm || isUnread(s)) stateIco = '<span class="st-flag" aria-label="needs you">' + svgIcon('flag') + '</span>';
     r.innerHTML = stateIco + '<div class="body"><div class="t">' + esc(sessionName(s)) + '</div>' +
-      (preview ? '<div class="p">' + mdInline(preview) + '</div>' : '') + '</div>' +
+      (preview ? '<div class="p">' + rowPreview(preview) + '</div>' : '') + '</div>' +
       '<span class="meta">' + (pct != null ? '<span class="ctx lv' + usLevel(pct) + '">' + Math.round(pct) + '%</span>' : '') +
       (working && since ? '<span class="tm live" data-since="' + since + '">' + clock(Date.now() - since) + '</span>'
         : s.lastActivity ? '<span class="tm">' + timeAgo(s.lastActivity * 1000) + '</span>' : '') + '</span>';
@@ -3766,7 +3777,7 @@
     if (it.match) line = hhMatchHTML(it.match);
     else {
       const text = it.summary || it.lastAgent || (it.lastUser ? 'You: ' + it.lastUser : shortPath(it.cwd));
-      line = mdInline(text);
+      line = rowPreview(text);
       if (it.summary) cls = ' hh-sum';
     }
     r.innerHTML = '<span class="dot"></span>' +
