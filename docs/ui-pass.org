@@ -278,6 +278,7 @@ Timings (dev, headless; the phone adds network):
 
 * Done since the catalog started
 - (filled in as items ship)
+- Chat: image paths open full screen (markup [[file:~/Dropbox/agent-markup/2026-12-19-210017.org][2026-12-19 21:00]], "I can't open images? Can I get this fix asap?") — code-span and bare =.png/.jpg/.gif/.webp/.svg= paths are tappable and open in the figure viewer (pinch-zoom, swipe down / Back closes); shipped to β as a hotfix (=8a7e682=, sw v28).
 - Global: Everything a touch smaller — =--ts= .86, read size 15/16 px, icon buttons 38 px, bars 56 px, lighter header buttons.
 - Chat: Slim the chat header to the title and "12%" — one row back · title · ~16% chip (tints at 40/60/80, tap → usage sheet; falls back to "~162k" before a live token size is known) · ⋯; waiting bell only when something waits; working = thin progress line; rename on title tap and in ⋯.
 - Chat: Smaller fonts — via =--ts= and =--read-size= (replies/editor).
