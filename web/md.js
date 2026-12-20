@@ -90,7 +90,8 @@
         // token.text is already escaped by marked; mark file paths that the
         // document viewer can open.
         const plain = token.text.replace(/&amp;/g, '&');
-        const cls = /^(~|\/|\.{1,2}\/)?[^\s`]+\.(org|md)$/.test(plain) ? ' class="org-path"' : '';
+        const cls = /^(~|\/|\.{1,2}\/)?[^\s`]+\.(org|md)$/.test(plain) ? ' class="org-path"'
+          : /^(~|\/|\.{1,2}\/)?[^\s`]+\.(png|jpe?g|gif|webp|svg)$/i.test(plain) ? ' class="org-path img-path"' : '';
         return '<code' + cls + '>' + token.text + '</code>';
       },
     },
@@ -145,13 +146,13 @@
   // can open them. Code, links and math are left alone (code spans are
   // marked by the codespan renderer instead). A trailing :line is not part
   // of the path; a sentence-ending period is not either.
-  const PATH_RE = /(?<![^\s(\[{"'\u201c\u2018*_])((?:~|\.{1,2})?\/?(?:[\p{L}\p{N}_@%+=.-]+\/)*[\p{L}\p{N}_@%+=-][\p{L}\p{N}_@%+=.-]*\.(?:org|md))(?=$|[\s)\]}"'\u201d\u2019,;:!?*_]|\.(?:$|\s))/gu;
+  const PATH_RE = /(?<![^\s(\[{"'\u201c\u2018*_])((?:~|\.{1,2})?\/?(?:[\p{L}\p{N}_@%+=.-]+\/)*[\p{L}\p{N}_@%+=-][\p{L}\p{N}_@%+=.-]*\.(?:org|md|png|jpe?g|gif|webp|svg))(?=$|[\s)\]}"'\u201d\u2019,;:!?*_]|\.(?:$|\s))/gu;
   function linkifyPaths(root) {
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
       acceptNode(n) {
         const p = n.parentElement;
         if (!p || p.closest('pre, code, a, .katex, .math-display, .org-path, button')) return NodeFilter.FILTER_REJECT;
-        return /\.(org|md)\b/.test(n.nodeValue) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP;
+        return /\.(org|md|png|jpe?g|gif|webp|svg)\b/i.test(n.nodeValue) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP;
       },
     });
     const nodes = [];
@@ -164,7 +165,7 @@
         frag = frag || document.createDocumentFragment();
         frag.appendChild(document.createTextNode(s.slice(last, m.index)));
         const span = document.createElement('span');
-        span.className = 'org-path';
+        span.className = /\.(org|md)$/.test(m[1]) ? 'org-path' : 'org-path img-path';
         span.setAttribute('role', 'link');
         span.textContent = m[1];
         frag.appendChild(span);

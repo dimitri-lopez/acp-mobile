@@ -2352,7 +2352,7 @@
       const m = href.match(/(?:#|::)(.+)$/);
       if (m) anchor = decodeURIComponent(m[1]);
       const clean = decodeURIComponent(href.replace(/^file:\/\//, '').replace(/(::|[#?]).*$/, ''));
-      if (/\.(org|md)$/i.test(clean)) p = clean;
+      if (/\.(org|md|png|jpe?g|gif|webp|svg)$/i.test(clean)) p = clean;
     } else {
       const c = e.target.closest('code.org-path, .org-path');
       if (c) p = c.textContent.trim();
@@ -2360,6 +2360,8 @@
     if (!p) return false;
     e.preventDefault();
     if (!p.startsWith('/') && !p.startsWith('~')) p = (baseDir || '~') + '/' + p.replace(/^\.\//, '');
+    // Image paths open full screen (pinch-zoom, swipe down closes).
+    if (/\.(png|jpe?g|gif|webp|svg)$/i.test(p)) { openFigure({ src: 'api/file?path=' + encodeURIComponent(p), captionHTML: esc(p.split('/').pop()) }); return true; }
     if (open) open(p); else openDoc(p, anchor);
     return true;
   }
