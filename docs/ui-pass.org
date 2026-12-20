@@ -279,6 +279,23 @@ Timings (dev, headless; the phone adds network):
 - Now: "filters---a basic particle filter" shows three hyphens.
 - Default: display =---= as — and =--= as – outside code and math, raw at the caret (as org export does).
 
+* Pass 3 (collecting, 2026-12-20)
+Markups collected until he says go; nothing built yet.
+
+** Chat
+*** TODO Tool rows: readable titles, not raw code
+- Markup [[file:~/Dropbox/agent-markup/2026-12-20-023334.org][2026-12-20 02:33]], pin 1: "needs to be cleaned up to have a nicer ui".
+- Now: a lone tool call shows its raw call as the title in mono, e.g. =execute_code: import os,subprocess p=os.path.expanduser('~/Dropbox/notes/…=, with a red ✗ and a >_ glyph.
+- Default: a short human label from the tool and its input ("Python · writes how_i_want_to_work.org", "$ git commit …" cut to the command name, "Read · file.org"), proportional font, file names only; the raw call one tap deeper in the expanded row. Failed steps keep a red dot, not ✗.
+*** TODO Fold lone tool rows once the turn ends
+- Same markup, pin 2: "after the turn is done".
+- Now: tool runs of 2+ fold into one quiet line ("✓ 3 steps"), but a single tool call between two replies stays a full row, even after the turn ends.
+- Default: when the turn ends, every tool row between replies folds into the quiet summary line, single ones included ("✗ 1 step failed" in red when it failed); while running, the current step stays visible as now.
+*** TODO Stop button: off the composer, long-press ⋯ to stop
+- Same markup, overall note: "the stop button is also in a weird spot, maybe have it such that if we long press the ... it stops instead?"
+- Now: while busy a large red stop square sits in the composer between the field and Send.
+- Default: no stop button in the composer; long-press the header ⋯ stops the turn (haptic tick + toast "Stopped"), and ⋯ → Stop is the tap fallback. The working progress line under the header stays as the busy signal. Ask: keep Esc · stop in the + pad too? Default: yes.
+
 * Done since the catalog started
 - (filled in as items ship)
 - Pass 2 shipped to β (=2ad666a=, sw v30), every Pass 2 item except where noted; worker reports in =docs/pass2-{core,global,home,read}.org=. Before/after montages: [[file:~/Dropbox/agent-markup/pass2/after-hermes.jpg][navy]] · [[file:~/Dropbox/agent-markup/pass2/after-pomegranate.jpg][pomegranate]]. Measured: =/api/sessions= 0.6 s → 6 ms; back to a visited chat 0.7–0.9 s → 24–65 ms; scroll position survives wake (socket drop) and A→B→A switch at the same item; idle chats show no busy state; β Reports drops the scratch root (27 rows, 0 scratch; backup =~/.acp-mobile-test/config.json.bak-pass2=). Not done: omp in New session (server spawns Hermes only); swipe-pager order can change after =markViewed= re-ranks (pre-existing, found by the core worker); ~70 px gap between a paper's author line and Abstract. Test harness (=p2-tests=) still in progress.
