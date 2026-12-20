@@ -1,0 +1,41 @@
+#+title: m1-hatch — T45 escape hatch + Pass 3 stop-button / confirm-sheet items
+#+filetags: :llm:
+
+One button unsticks a stuck Emacs daemon and stops the turn. =POST /api/quit= runs the escape steps; long-pressing a header ⋯ opens a Stop sheet that shows each step's result; =#stop-btn= leaves the composer; the browser =confirm()= is replaced by an in-app sheet.
+
+* Build: =POST /api/quit= (and =/api/restart-emacs=)
+- =quit.go= adds =handleQuit= and =handleRestartEmacs=, registered in =main.go= under the same auth wrapper as every =/api= route.
+- Step 1 (turn cancel) is done by the app's =cancelTurn()= and reported in the request (=cancelStatus= done|failed|notneeded); the server echoes it as the first step row.
+- Step 2 runs =keyboard-quit= + leave any recursive edit through =emacsclient= with a 2 s context timeout; the form catches =quit= explicitly (=condition-case … (quit nil)=) rather than =ignore-errors=, because =quit= is a top-level condition in this Emacs (=(get 'quit 'error-conditions)= = =(quit)=), not a child of =error=, so =ignore-errors= lets it escape and the form never reaches =(emacs-pid)=.
+- Step 3, only when step 2 timed out: sends SIGUSR2 to the remembered daemon pid, waits 1 s, runs =(top-level)= (2 s), then checks =(emacs-pid)= answers (2 s). The pid is remembered from every successful =(emacs-pid)= call (step 2 and a startup + 60 s background loop, =startEmacsPidLoop=) and =/proc/<pid>/comm= + =/proc/<pid>/exe= are checked to name an Emacs binary before signalling.
+- Step 4: when step 3 also fails the response sets =needsRestart=true=; the app offers "Restart Emacs" behind the in-app confirm sheet, which runs =/api/restart-emacs=. The command is configurable (=ACP_MOBILE_RESTART_EMACS_CMD=, default =systemctl --user restart emacs=) and is =true= in every test env so a test can never restart a real daemon.
+
+* App
+- Long-press the chat header ⋯ (=#chat-menu=): haptic tick (=navigator.vibrate(10)=) opens the Stop sheet, which runs step 1 (cancel) then =POST /api/quit= and renders one row per step (dot: =--ok= done / =--faint= notneeded / =--danger= failed).
+- Tap ⋯ opens the normal menu; a "Stop" row (danger) appears only while =chat.busy=.
+- Long-press ⋯ on Home (=#dash-menu=, added to the Home header) and in the org view (=#edit-more=) opens the same sheet without step 1.
+- =#stop-btn= is removed from the composer (index.html + the =setBusy= toggle + its click binding); the thin =#chat-progress= line stays the busy signal and "Esc · stop" stays in the + pad.
+- =confirmSheet({title, body, action, danger}) → Promise<boolean>= is a small themed sheet (theme tokens, blocky corners); every =confirm()= in =app.js= is replaced with it (Close session, discard edits, leave with unsaved edits, Reload from disk). A pending confirm resolves false on any non-action dismissal (backdrop, grip, Cancel, Android back) via the shared =hideSheet=.
+- CSS in a delimited =m1-hatch= section at the end of =web/app.css=.
+
+* Verify (throwaway =emacs -Q --daemon=m1-hatch= only; the user's daemon was never touched)
+- Responsive daemon: step 2 answers with the pid, step 3 not needed, =needsRestart=false=. Recorded via =emacsclient= directly and via =POST /api/quit= (curl) against a test-mode instance.
+- Tight loop (=emacsclient -s m1-hatch -e '(while t)'= in background): step 2 times out (2 s) as designed, then step 3 runs. HONEST RESULT: on this build (=emacs-gtk3 30.2=, Nix wrapper, comm =.emacs-30.2-wra=) SIGUSR2 does NOT break the loop and leave the daemon answering — with the default =debug-on-event=nil it terminates the daemon (clean exit), and with =debug-on-event=t it leaves it stuck. Step 3 therefore reports failed and the app offers Restart Emacs (=needsRestart=true=), which is the effective recovery; step 4 is kept, exactly as the brief instructed when SIGUSR2 "does not work".
+- Recursive edit (=emacsclient -s m1-hatch -e '(recursive-edit)'= in background): in a =--daemon= this makes the daemon stop servicing new emacsclient connections, so step 2 also times out rather than fixing it; it falls through to step 3/4 too. Reported honestly rather than claimed fixed.
+- e2e =7-stop.test.js= (harness starts its own throwaway daemon via =EMACS_SOCKET_NAME=, =ACP_MOBILE_RESTART_EMACS_CMD=true=): opens the Stop sheet, asserts three rows with the right labels/statuses and no restart offer. Suite stays green: 7/7.
+
+* Per acceptance criterion
+- Criterion 1 (step 1 =session/cancel=, step 2 =keyboard-quit= + recursive edit with 2 s timeout, step 3 SIGUSR2 + top level only after a step-2 timeout): VERIFIED — unit tests =TestHandleQuit*= in =quit_test.go=, plus the curl/emacsclient runs above.
+- Criterion 2 (endless loop broken by the button and the daemon answers afterwards; each step's result shows on the phone): PARTIAL — the button runs the steps and shows each result (VERIFIED), but SIGUSR2 does not recover a tight loop on this build (NOT VERIFIED; see the honest result above); step 4 (restart) covers it.
+- Criterion 3 (=#stop-btn= leaves the composer): VERIFIED — button removed, e2e 5 updated to check the progress line instead, suite 7/7.
+- Criterion 4 (=POST /api/quit= authenticated): VERIFIED — routed through the same auth cookie wrapper as every =/api= route (the handler itself has no auth; the =main.go= wrapper guards it).
+
+* Decisions where the ticket left a choice
+- Home has no ⋯ today (only the appearance gear); I added =#dash-menu= ⋯ to the Home header for the long-press, with a tap menu holding Appearance (the gear stays; Commands lands there via T12). Noted rather than removing the gear, to avoid clashing with the T13 Home worker.
+- The brief's step-2 form used =ignore-errors=; I switched to an explicit =quit= catch so the form actually returns =(emacs-pid)= on a responsive daemon (see the =quit= condition note above).
+- The restart command is a package var overridable via =ACP_MOBILE_RESTART_EMACS_CMD=, set to =true= in tests/e2e.
+
+* Screenshots (both themes) in =~/.hermes/cache/scratch/m1-hatch-shots/=
+- =stop-hermes.png=, =stop-pomegranate.png= — Stop sheet, three rows.
+- =confirm-hermes.png=, =confirm-pomegranate.png= — Restart Emacs confirm (danger).
+- =confirm-plain-hermes.png=, =confirm-plain-pomegranate.png= — non-danger confirm.

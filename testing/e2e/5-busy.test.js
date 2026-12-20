@@ -25,12 +25,12 @@ const c = require('./common');
 
     const dom = await page.evaluate(() => ({
       typing: !!document.getElementById('typing'),
-      stop: !document.getElementById('stop-btn').hidden,
+      progress: document.getElementById('chat-progress').classList.contains('on'),
       busy: window.AcpApp.chat.busy,
     }));
     console.log('chat dom', JSON.stringify(dom));
     check(!dom.typing, 'no typing dots on an idle session');
-    check(!dom.stop, 'Stop button hidden on an idle session');
+    check(!dom.progress, 'progress line off on an idle session');
     check(!dom.busy, 'chat.busy is false on an idle session');
     await c.shot(page, '5-busy.png');
     check(errs.length === 0, 'no page errors ' + JSON.stringify(errs));

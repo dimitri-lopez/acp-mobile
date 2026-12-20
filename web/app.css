@@ -538,7 +538,6 @@ svg { width: 22px; height: 22px; flex: none; }
 }
 .send-btn svg { width: 20px; height: 20px; }
 .send-btn:disabled { background: var(--surface-2); color: var(--faint); }
-.send-btn.stop { background: var(--danger); color: var(--on-accent); }
 
 /* ---------- Sheets ---------- */
 .backdrop { position: fixed; inset: 0; background: var(--scrim); opacity: 0; pointer-events: none; transition: opacity .2s; z-index: 20; }
@@ -1559,3 +1558,17 @@ button.hh-day .hh-chev { margin-left: 0; }
 #commands-list .cmd-form { padding: 4px 2px 0; }
 #commands-list .cmd-form .sheet-actions { margin-top: 4px; }
 /* ---- end m1-emacs ---- */
+/* ---- m1-hatch ---- */
+/* Stop sheet: one row per escape step; dot colour = done / notneeded / failed. */
+#stop-list .stop-row {
+  display: flex; align-items: center; gap: 12px; min-height: 46px; padding: 5px 12px;
+}
+.stop-dot { flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--faint); }
+.stop-dot.done { background: var(--ok); }
+.stop-dot.failed { background: var(--danger); }
+.stop-dot.skip { background: var(--faint); }
+#stop-list .stop-row .lbl { flex: 1; min-width: 0; font: 400 calc(15px * var(--ts)) var(--font-ui); }
+#stop-list .stop-row .lbl small { display: block; color: var(--muted); font-size: calc(12.5px * var(--ts)); overflow-wrap: anywhere; }
+/* Confirm sheet: one-line body under the title. */
+#sheet-confirm .sheet-msg { margin: 0 2px 6px; }
+/* ---- end m1-hatch ---- */

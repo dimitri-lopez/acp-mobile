@@ -67,6 +67,7 @@
         <h1>Home</h1>
         <div class="bar-sub" id="dash-sub">Loading…</div>
       </div>
+      <button class="icon-btn" id="dash-menu" aria-label="Home menu"><svg><use href="#i-more"/></svg></button>
     </header>
     <div class="pull-indicator" id="dash-pull"><span>Release for sessions waiting on you</span></div>
     <main id="dash-list" class="scroll">
@@ -128,7 +129,6 @@
     <form id="composer" class="composer" autocomplete="off">
       <button type="button" class="icon-btn" id="pad-toggle" aria-label="Quick replies"><svg><use href="#i-plus"/></svg></button>
       <textarea id="prompt" rows="1" placeholder="Message" enterkeyhint="enter" autocapitalize="sentences" spellcheck="true"></textarea>
-      <button type="button" class="send-btn stop" id="stop-btn" aria-label="Stop" hidden><svg><use href="#i-stop"/></svg></button>
       <button type="submit" class="send-btn" id="send-btn" aria-label="Send" disabled><svg><use href="#i-send"/></svg></button>
     </form>
   </section>
@@ -260,6 +260,25 @@
   <div id="commands-list" class="sheet-list scroll"></div>
 </section>
 
+<section class="sheet" id="sheet-stop" aria-label="Stop" role="dialog">
+  <div class="grip"></div>
+  <div class="sheet-head"><h2>Stop</h2></div>
+  <div id="stop-list" class="sheet-list"></div>
+  <div class="sheet-actions">
+    <button class="btn danger" id="stop-restart" hidden>Restart Emacs</button>
+    <button class="btn ghost" data-close>Done</button>
+  </div>
+</section>
+
+<section class="sheet" id="sheet-confirm" aria-label="Confirm" role="dialog">
+  <div class="grip"></div>
+  <div class="sheet-head"><h2 id="confirm-title">Confirm</h2></div>
+  <p class="sheet-msg" id="confirm-body"></p>
+  <div class="sheet-actions">
+    <button class="btn ghost" data-close>Cancel</button>
+    <button class="btn primary" id="confirm-action">Confirm</button>
+  </div>
+</section>
 
 <!-- Home history: preview of a past session, resume into Emacs -->
 <section class="sheet tall" id="sheet-history" aria-label="Session preview" role="dialog">
