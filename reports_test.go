@@ -76,6 +76,55 @@ func reportNames(list []reportEntry) string {
 	return strings.Join(names, ",")
 }
 
+func TestDefaultReportRoots(t *testing.T) {
+	roots := defaultReportRoots()
+	var paths []string
+	for _, r := range roots {
+		paths = append(paths, r.Path)
+	}
+	joined := strings.Join(paths, " ")
+	if strings.Contains(joined, "scratch") {
+		t.Fatalf("default roots still contain scratch: %v", paths)
+	}
+	if !strings.Contains(joined, "Dropbox/notes/reports") {
+		t.Fatalf("default roots do not cover ~/Dropbox/notes/reports: %v", paths)
+	}
+	if !strings.Contains(joined, "retros") {
+		t.Fatalf("default roots dropped retros: %v", paths)
+	}
+}
+
+func TestReportExcluded(t *testing.T) {
+	papers := t.TempDir()
+	markup := t.TempDir()
+	old := appConfig
+	appConfig.ReadRoots = []string{papers}
+	appConfig.MarkupDir = markup
+	t.Cleanup(func() { appConfig = old })
+
+	reports := "/home/u/Dropbox/notes/reports"
+	scratch := "/home/u/.hermes/cache/scratch"
+	cases := []struct {
+		path, root string
+		want       bool
+	}{
+		{filepath.Join(papers, "y", "card.org"), papers, true}, // read roots
+		{filepath.Join(markup, "2026-01-01.org"), markup, true}, // UI markups
+		{reports + "/paper.org", reports, false},
+		{reports + "/proj/x.org", reports, false},
+		{scratch + "/papers-backup-001833/paper.org", scratch, true},
+		{reports + "/papers-backup-math/x.org", reports, true},
+		{reports + "/.hidden/x.org", reports, true},  // hidden dir inside the root
+		{reports + "/.hidden-dir/x.org", reports, true},
+		{scratch + "/fresh.org", scratch, false}, // root's own hidden ancestor is honoured
+	}
+	for _, c := range cases {
+		if got := reportExcluded(c.path, c.root); got != c.want {
+			t.Errorf("reportExcluded(%q) = %v, want %v", c.path, got, c.want)
+		}
+	}
+}
+
 func TestReportsCache(t *testing.T) {
 	root, papers := t.TempDir(), t.TempDir()
 	old := appConfig

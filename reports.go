@@ -28,9 +28,13 @@ type reportRoot struct {
 }
 
 func defaultReportRoots() []reportRoot {
+	// Retros plus the one scratch-free reports folder agents save into.
+	// Scratch (~/.hermes/cache/scratch) is deliberately not a root: it held
+	// paper backups, test fixtures and short-lived research scratch that
+	// buried the real reports.
 	return []reportRoot{
 		{Path: "~/src/agent-memory/vps/retros", Markdown: true},
-		{Path: "~/.hermes/cache/scratch", MaxAgeDays: 14},
+		{Path: "~/Dropbox/notes/reports"},
 	}
 }
 
@@ -80,8 +84,12 @@ func underDir(p, dir string) bool {
 
 // reportExcluded keeps UI markups and the Read library (papers, cards,
 // reading list) out of Reports; docs opened from a chat still work because
-// docRoots() keeps those roots allowed.
-func reportExcluded(p string) bool {
+// docRoots() keeps those roots allowed. It also drops paper backups (any
+// path segment) and hidden dirs inside the scanned root as a belt-and-braces
+// filter, whatever roots are configured. A hidden ancestor of the root
+// itself (e.g. ~/.hermes when scratch is a root) is not a hidden dir inside
+// it: the explicitly configured root is still honoured.
+func reportExcluded(p, root string) bool {
 	rp := readKey(p)
 	if d := markupDir(); d != "" && (underDir(p, d) || underDir(rp, readKey(d))) {
 		return true
@@ -89,6 +97,18 @@ func reportExcluded(p string) bool {
 	for _, r := range readRoots() {
 		if underDir(p, r) || underDir(rp, readKey(r)) {
 			return true
+		}
+	}
+	for _, seg := range strings.Split(filepath.ToSlash(p), "/") {
+		if strings.HasPrefix(seg, "papers-backup") {
+			return true
+		}
+	}
+	if rel, err := filepath.Rel(root, p); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		for _, seg := range strings.Split(filepath.ToSlash(rel), "/") {
+			if strings.HasPrefix(seg, ".") {
+				return true
+			}
 		}
 	}
 	return false
@@ -133,7 +153,7 @@ func listReports() []reportEntry {
 				return nil
 			}
 			seen[p] = true
-			if reportExcluded(p) {
+			if reportExcluded(p, root.Path) {
 				return nil
 			}
 			rel, _ := filepath.Rel(root.Path, p)
