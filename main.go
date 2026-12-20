@@ -271,6 +271,7 @@ func main() {
 	mux.HandleFunc("/api/resume", handleResume)
 	mux.HandleFunc("/api/file", handleFile)
 	mux.HandleFunc("/api/markup", handleMarkup)
+	mux.HandleFunc("/api/upload", handleUpload)
 	mux.HandleFunc("/files/list", handleFileList)
 	mux.HandleFunc("/files/read", handleFileRead)
 	registerUsageRoutes(mux)
@@ -393,6 +394,8 @@ func main() {
 			limit = maxDocRequestBytes
 		} else if r.URL.Path == "/api/markup" {
 			limit = maxMarkupRequestBytes
+		} else if r.URL.Path == "/api/upload" {
+			limit = maxUploadRequestBytes
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, limit)
 		wrapped.ServeHTTP(w, r)
