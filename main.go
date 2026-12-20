@@ -27,7 +27,11 @@ import (
 	"golang.org/x/net/websocket"
 )
 
-var validBufferName = regexp.MustCompile(`^[\w\s.\-@<>/()]+$`)
+// validBufferName accepts any printable Emacs buffer name except quotes and
+// backslashes (names also reach elisp through elispString, which escapes them).
+// The restore and auto-titling name buffers "*agent: TITLE*" (with "*",
+// ":", "$", ...), which the old character allowlist rejected.
+var validBufferName = regexp.MustCompile(`^[^\x00-\x1f\x7f"\\]{1,200}$`)
 
 // --- Configuration ---
 
