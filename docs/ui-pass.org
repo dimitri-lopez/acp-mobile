@@ -330,6 +330,10 @@ From markup [[file:~/Dropbox/agent-markup/2026-12-20-023610.org][2026-12-20 02:3
 - Markup [[file:~/Dropbox/agent-markup/2026-12-20-025239.org][2026-12-20 02:52]], pin 1: "when closing a session, the UI for the confirmation looks awful".
 - Now: Close session (and Discard edits, Reload from disk) use the browser's =confirm()=, which Android's WebView draws as a stock grey system dialog, unthemed.
 - Default: one small in-app confirm sheet (=confirmSheet(title, body, actionLabel, danger)= returning a promise): title "Close EMBERS preprint?", one line "Stops the agent; the session stays in History", buttons Cancel · Close (danger colour), theme tokens and blocky corners. Replace every =confirm()= in app.js with it.
+*** TODO Home directory reads =~/=, not =~=
+- Markup [[file:~/Dropbox/agent-markup/2026-12-20-025348.org][2026-12-20 02:53]], pin 1: "I hate that we always show ~ for a filepath and not ~/".
+- Now: =shortPath= turns =/home/dimitril= into a bare =~= (session menus "Browse files ~", "New agent here ~", the New session chip and placeholder).
+- Default: the home directory always shows as =~/=, and every directory path shown in the app ends in =/= (=~/src/acp-mobile/=), so a folder never reads like a file. One change in =shortPath=/=openedPath=, checked on every screen that shows a cwd.
 *** TODO Dock buttons evenly spaced
 - Overall note: "the buttons at the bottom are weirdly spaced too".
 - Now: Reports, Read, Capture are equal width; New is narrower and its label sits lower.
