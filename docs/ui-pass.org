@@ -296,6 +296,27 @@ Markups collected until he says go; nothing built yet.
 - Now: while busy a large red stop square sits in the composer between the field and Send.
 - Default: no stop button in the composer; long-press the header ⋯ stops the turn (haptic tick + toast "Stopped"), and ⋯ → Stop is the tap fallback. The working progress line under the header stays as the busy signal. Ask: keep Esc · stop in the + pad too? Default: yes.
 
+** Home
+From markup [[file:~/Dropbox/agent-markup/2026-12-20-023610.org][2026-12-20 02:36]] (4 pins).
+*** TODO BUG: Underscores in previews eaten as italics
+- Pin 2: "some for he writeup here is confusing?"
+- Now: the summary "Responded to markup in how_i_want_to_work.org…" shows as "howiwanttowork.org": the inline-markdown pass reads =_i_= and =_to_= as emphasis and drops the underscores. The summary itself is also stale ("This thread is done and can be closed" on a live session).
+- Default: no intra-word emphasis for =_= in previews (only =*…*= and =_…_= at word boundaries), and wrap bare file names in code before rendering; regenerate a status summary when the session gets new turns.
+*** TODO Title: "agent-shell" instead of "Home"
+- Pin 4: "instead of home call this 'agent-shell'". Fits the Direction note (Home is the agent-shell hub).
+- Default: the header reads =agent-shell=; the status line stays under it.
+*** TODO Tree line ends in a corner at the last row
+- Pin 1: "The bottom should be curved into the last one rather than this dangling ting".
+- Now: each group's vertical line runs past the last row's branch.
+- Default: the line stops at the last row and joins its branch with a rounded corner (└ with the card radius), like a file tree.
+*** TODO No ⋯ on rows; long-press opens the actions
+- Pin 3: "maybe drop these and have it be the default on long press".
+- Default: remove the ⋯ button from Live and Needs-you rows; long-press a row opens the same action sheet (haptic tick). Rows gain the width back for title and preview.
+*** TODO Dock buttons evenly spaced
+- Overall note: "the buttons at the bottom are weirdly spaced too".
+- Now: Reports, Read, Capture are equal width; New is narrower and its label sits lower.
+- Default: four equal columns, same height, icon and label aligned on one baseline; New keeps only its accent colour.
+
 * Done since the catalog started
 - (filled in as items ship)
 - Pass 2 shipped to β (=2ad666a=, sw v30), every Pass 2 item except where noted; worker reports in =docs/pass2-{core,global,home,read}.org=. Before/after montages: [[file:~/Dropbox/agent-markup/pass2/after-hermes.jpg][navy]] · [[file:~/Dropbox/agent-markup/pass2/after-pomegranate.jpg][pomegranate]]. Measured: =/api/sessions= 0.6 s → 6 ms; back to a visited chat 0.7–0.9 s → 24–65 ms; scroll position survives wake (socket drop) and A→B→A switch at the same item; idle chats show no busy state; β Reports drops the scratch root (27 rows, 0 scratch; backup =~/.acp-mobile-test/config.json.bak-pass2=). Not done: omp in New session (server spawns Hermes only); swipe-pager order can change after =markViewed= re-ranks (pre-existing, found by the core worker); ~70 px gap between a paper's author line and Abstract. Test harness (=p2-tests=) still in progress.
