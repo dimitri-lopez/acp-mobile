@@ -15,8 +15,11 @@ package main
 
 import (
 	"bufio"
+	"context"
 	"encoding/json"
+	"fmt"
 	"io/fs"
+	"log"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -599,7 +602,14 @@ func listReadItems() []readItem {
 	for i := range items {
 		it := &items[i]
 		it.Order = order[it.Key]
-		if pos, ok := st.Positions[readKey(it.PaperPath)]; ok {
+		// Papers: the phone point is the position. A cached fraction (set by
+		// migration or a live read) shows progress; otherwise the paper reads
+		// as unread until the phone opens it.
+		if isPaperPath(it.PaperPath) {
+			if frac, ok := getPhoneFrac(it.PaperPath); ok {
+				it.Progress = &readProgress{Fraction: frac, Updated: time.Now().UnixMilli()}
+			}
+		} else if pos, ok := st.Positions[readKey(it.PaperPath)]; ok {
 			it.Progress = &readProgress{Fraction: pos.Fraction, Heading: pos.Heading, Updated: pos.At}
 		}
 		it.Status = itemStatus(st, it)
@@ -642,12 +652,42 @@ type readPosition struct {
 	Fraction float64 `json:"fraction"` // reading progress (0..1) through the doc
 	Scroll   float64 `json:"scroll"`   // scrollTop / scrollHeight
 	Offset   float64 `json:"offset"`   // px of the top line above the viewport top
+	Point    int64   `json:"point"`    // 0-based code point offset (the phone point)
 	At       int64   `json:"at"`       // ms since epoch, client clock
 }
 
 type readState struct {
 	Positions map[string]readPosition `json:"positions"`
 	Marks     map[string]string       `json:"marks"`
+	// Migrated is set once every paper position has moved into the phone
+	// point (see migrateReadPositions), so the migration runs only once.
+	Migrated bool `json:"migrated"`
+}
+
+// phonePointFrac caches a paper's reading fraction (0..1) from the phone
+// point, so the Read list shows progress without a visit per paper.
+var (
+	phonePointMu   sync.Mutex
+	phonePointFrac = map[string]float64{}
+)
+
+func setPhoneFrac(real string, frac float64) {
+	phonePointMu.Lock()
+	phonePointFrac[readKey(real)] = frac
+	phonePointMu.Unlock()
+}
+
+func getPhoneFrac(real string) (float64, bool) {
+	phonePointMu.Lock()
+	f, ok := phonePointFrac[readKey(real)]
+	phonePointMu.Unlock()
+	return f, ok
+}
+
+// isPaperPath reports whether real is a paper.org (the Read tab's papers),
+// whose position lives in the phone point rather than read-state.json.
+func isPaperPath(real string) bool {
+	return filepath.Base(real) == "paper.org"
 }
 
 var readStateMu sync.Mutex
@@ -736,6 +776,16 @@ func handleReadPosition(w http.ResponseWriter, r *http.Request) {
 			writeJSONError(w, code, err.Error())
 			return
 		}
+		if isPaperPath(real) {
+			pos, ok := paperPhonePosition(real)
+			if ok {
+				writeJSON(w, pos)
+				return
+			}
+			// Daemon down: no position is better than a stale disk one.
+			writeJSON(w, map[string]interface{}{"path": real})
+			return
+		}
 		st := loadReadState()
 		if pos, ok := st.Positions[real]; ok {
 			writeJSON(w, pos)
@@ -765,6 +815,29 @@ func handleReadPosition(w http.ResponseWriter, r *http.Request) {
 		if pos.At <= 0 {
 			pos.At = time.Now().UnixMilli()
 		}
+		if isPaperPath(real) {
+			// Papers: the phone point is the position. The point arrives
+			// directly (the org view sends code points) or is derived from
+			// the legacy fraction when an old client posts.
+			point := pos.Point
+			if point <= 0 && pos.Fraction > 0 {
+				point = fractionToPoint(real, pos.Fraction)
+			}
+			ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
+			defer cancel()
+			if err := phoneSetPoint(ctx, real, point); err != nil {
+				writeJSONError(w, http.StatusBadGateway, "Emacs did not answer: "+err.Error())
+				return
+			}
+			setPhoneFrac(real, pos.Fraction)
+			if st, ok := paperPhonePosition(real); ok {
+				st.At = pos.At
+				writeJSON(w, map[string]interface{}{"ok": true, "path": real, "point": st.Point, "fraction": st.Fraction})
+				return
+			}
+			writeJSON(w, map[string]interface{}{"ok": true, "path": real})
+			return
+		}
 		stale := false
 		err = updateReadState(func(st *readState) {
 			// Last writer wins by client time: an old tab flushing on
@@ -786,6 +859,87 @@ func handleReadPosition(w http.ResponseWriter, r *http.Request) {
 	default:
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 	}
+}
+
+// paperPhonePosition reads a paper's phone point from Emacs and returns it
+// as a readPosition with a fraction (point ÷ text length in code points).
+func paperPhonePosition(real string) (readPosition, bool) {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	st, err := phoneVisit(ctx, real)
+	if err != nil || !st.OK {
+		return readPosition{}, false
+	}
+	n := int64(len([]rune(st.Text)))
+	frac := 0.0
+	if n > 0 {
+		frac = float64(st.Point) / float64(n)
+	}
+	frac = clamp01(frac)
+	setPhoneFrac(real, frac)
+	return readPosition{Path: st.Path, Fraction: frac, Point: st.Point, At: time.Now().UnixMilli()}, true
+}
+
+// fractionToPoint converts a 0..1 reading fraction into a code point offset
+// for real (used to migrate the old line/fraction store into the phone point).
+func fractionToPoint(real string, frac float64) int64 {
+	data, err := os.ReadFile(real)
+	if err != nil {
+		return 0
+	}
+	return int64(float64(len([]rune(string(data)))) * clamp01(frac))
+}
+
+// phoneSetPoint records the phone's point (0-based code points) for real.
+func phoneSetPoint(ctx context.Context, real string, point int64) error {
+	_, err := runPhoneCall(ctx, "dl/phone-set-point", []string{elispString(real), fmt.Sprintf("%d", point)})
+	return err
+}
+
+// migrateReadPositions moves every paper position from read-state.json into
+// the phone point, once. Positions stay in place until the daemon answers so
+// a down daemon does not lose them; the flag marks the one-time move.
+func migrateReadPositions() {
+	st := loadReadState()
+	if st.Migrated {
+		return
+	}
+	var papers []string
+	for key := range st.Positions {
+		if isPaperPath(key) {
+			papers = append(papers, key)
+		}
+	}
+	if len(papers) == 0 {
+		updateReadState(func(s *readState) { s.Migrated = true })
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	// A single probe first: if the daemon is down, keep the positions and
+	// retry on the next start.
+	if _, err := phoneVisit(ctx, papers[0]); err != nil {
+		return
+	}
+	done := 0
+	for _, key := range papers {
+		pos := st.Positions[key]
+		point := pos.Point
+		if point <= 0 && pos.Fraction > 0 {
+			point = fractionToPoint(key, pos.Fraction)
+		}
+		if err := phoneSetPoint(ctx, key, point); err == nil {
+			setPhoneFrac(key, pos.Fraction)
+			done++
+		}
+	}
+	updateReadState(func(s *readState) {
+		for _, key := range papers {
+			delete(s.Positions, key)
+		}
+		s.Migrated = true
+	})
+	log.Printf("read: migrated %d/%d paper positions to the phone point", done, len(papers))
 }
 
 func handleReadMark(w http.ResponseWriter, r *http.Request) {

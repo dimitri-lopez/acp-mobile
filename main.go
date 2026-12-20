@@ -438,6 +438,10 @@ func main() {
 	// up on the phone after the next 60 s refresh, with no app change.
 	startCommandsCache()
 
+	// Move any paper reading positions from the old read-state.json store
+	// into the phone point (once); a down daemon leaves them for next start.
+	go migrateReadPositions()
+
 	// Listen on localhost
 	go func() {
 		log.Fatal(makeServer(fmt.Sprintf("127.0.0.1:%s", port)).ListenAndServe())
