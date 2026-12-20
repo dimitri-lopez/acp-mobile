@@ -1540,3 +1540,22 @@ button.hh-day .hh-chev { margin-left: 0; }
 }
 #chat .pad .pad-row::-webkit-scrollbar { display: none; }
 /* ---- end pass2-core ---- */
+
+/* ---- m1-emacs ---- */
+/* Commands sheet (T12): M-x style filter + grouped rows + inline args. */
+#sheet-commands .cmd-filter {
+  display: flex; align-items: center; gap: 8px; flex: none;
+  border: 1px solid var(--rim); border-radius: var(--radius-btn); background: var(--bg);
+  padding: 0 12px; margin-bottom: 10px;
+}
+#sheet-commands .cmd-filter svg { width: 18px; height: 18px; color: var(--muted); flex: none; }
+#sheet-commands .cmd-filter input {
+  flex: 1; border: 0; background: transparent; color: var(--text);
+  font: calc(16px * var(--ts)) var(--font-ui); padding: 12px 0; outline: none;
+}
+#commands-list .section-h { margin: 10px 4px 2px; }
+#commands-list .cmd-row .ico { color: var(--accent); }
+#commands-list .cmd-row .val { font: calc(12px * var(--ts)) var(--font-mono); color: var(--faint); }
+#commands-list .cmd-form { padding: 4px 2px 0; }
+#commands-list .cmd-form .sheet-actions { margin-top: 4px; }
+/* ---- end m1-emacs ---- */

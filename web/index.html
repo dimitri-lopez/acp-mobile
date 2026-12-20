@@ -252,6 +252,15 @@
   <div id="menu-list" class="sheet-list"></div>
 </section>
 
+<!-- Commands (m1-emacs): the Emacs command allowlist, M-x style -->
+<section class="sheet tall" id="sheet-commands" aria-label="Commands" role="dialog">
+  <div class="grip"></div>
+  <div class="sheet-head"><h2>Commands</h2><span class="sheet-hint" id="commands-hint">Emacs commands you can run from the phone</span></div>
+  <div class="cmd-filter"><svg><use href="#i-search"/></svg><input id="commands-filter" placeholder="Filter commands…" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="search"></div>
+  <div id="commands-list" class="sheet-list scroll"></div>
+</section>
+
+
 <!-- Home history: preview of a past session, resume into Emacs -->
 <section class="sheet tall" id="sheet-history" aria-label="Session preview" role="dialog">
   <div class="grip"></div>
@@ -302,6 +311,7 @@
 <section class="sheet" id="sheet-appearance" aria-label="Appearance" role="dialog">
   <div class="grip"></div>
   <div class="sheet-head"><h2>Appearance</h2></div>
+  <button type="button" class="row" id="ap-commands"><span class="ico"><svg width="18" height="18"><use href="#i-keys"/></svg></span><span class="lbl">Commands<small>run an Emacs command from the phone</small></span></button>
   <button type="button" class="row ap-markup" id="ap-markup"><span class="ico"><svg width="18" height="18"><use href="#i-markup"/></svg></span><span class="lbl">Mark up this screen<small>pin and draw on the UI, send it to an agent · or long-press any header</small></span></button>
   <button type="button" class="row" id="ap-upload"><span class="ico"><svg width="18" height="18"><use href="#i-image"/></svg></span><span class="lbl">Upload images<small>save to ~/Dropbox/agent-markup/uploads/… for an agent to open</small></span></button>
   <div id="ap-upload-paths" class="up-paths"></div>

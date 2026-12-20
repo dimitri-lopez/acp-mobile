@@ -218,6 +218,7 @@
     markup: '<path d="M12 21s-6-5.6-6-11a6 6 0 0 1 12 0c0 5.4-6 11-6 11z"/><path d="M10 10h4"/>',
     export: '<path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/><path d="M12 11v6"/><path d="m9 14 3 3 3-3"/>',
     fold: '<path d="m7 9 5 5 5-5"/>',
+    keys: '<rect x="3" y="6" width="18" height="12" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M7 10h.01M11 10h.01M15 10h.01M8 14h8" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>',
   };
   const GLYPH_ICON = { '✎': 'edit', '✐': 'edit', '⧉': 'copy', '❏': 'copy', '↗': 'ext', '✕': 'x', 'ⓘ': 'info', '✓': 'check',
     '↻': 'refresh', '↺': 'refresh', '⚑': 'flag', '⌕': 'search', '☰': 'list', '▤': 'file', '›': 'right', '▸': 'right', '▾': 'down',
@@ -2327,6 +2328,7 @@
     } });
     rows.push({ ico: '▤', label: 'Browse files', sub: shortPath(chat.cwd), act: () => openFiles(chat.cwd) });
     rows.push({ ico: '❏', label: 'Reports', act: () => navigate({ view: 'reports' }) });
+    rows.push({ ico: 'keys', label: 'Commands', act: () => openCommands() });
     rows.push({ ico: '+', label: 'New agent here', sub: shortPath(chat.cwd), act: () => openNewAgent(chat.cwd) });
     rows.push({ ico: '✎', label: 'Rename session', act: renameChat });
     rows.push({ ico: 'inbox', label: 'Quick capture', act: openCapture });
@@ -2342,6 +2344,149 @@
   }
   $('chat-menu').addEventListener('click', chatMenu);
   $('chat-back').addEventListener('click', () => history.back());
+
+  // ------------------------------------------------------------- commands
+  // The Emacs command allowlist (m1-emacs T12): an M-x style sheet over
+  // GET /api/commands and POST /api/command. Hidden commands are the app's
+  // own plumbing and never listed; the sheet shows every visible command
+  // grouped by group. Simple arguments are prompted inline (string/number
+  // fields, choice chips, a file field with a ~/ placeholder). The returned
+  // value shows in a toast; errors toast too.
+  const cmd = { list: null, filter: '' };
+  async function cmdList(force) {
+    if (!cmd.list || force) {
+      const j = await api('api/commands', undefined, 'GET');
+      cmd.list = (j.commands || []).filter(c => !c.hidden);
+    }
+    return cmd.list;
+  }
+  function cmdGroups() {
+    const out = new Map();
+    for (const c of cmd.list) {
+      const g = c.group || 'Other';
+      if (!out.has(g)) out.set(g, []);
+      out.get(g).push(c);
+    }
+    return out;
+  }
+  function cmdRow(c) {
+    const b = el('button', 'row cmd-row');
+    b.innerHTML = '<span class="ico">' + icoHTML('keys') + '</span><span class="lbl">' + esc(c.label || c.name) +
+      '<small>' + esc(c.name) + '</small></span>' +
+      (c.args && c.args.length ? '<span class="val">' + esc(c.args.map(a => a.name).join(', ')) + '</span>' : '');
+    b.addEventListener('click', () => {
+      if (c.args && c.args.length) renderCommandArgs(c);
+      else runCommand(c, []);
+    });
+    return b;
+  }
+  function renderCommands() {
+    const list = $('commands-list');
+    list.textContent = '';
+    const q = cmd.filter.trim().toLowerCase();
+    const groups = cmdGroups();
+    const keys = [...groups.keys()].sort();
+    let shown = 0;
+    for (const g of keys) {
+      const items = groups.get(g).filter(c => !q || (c.label || c.name).toLowerCase().includes(q) || c.name.toLowerCase().includes(q));
+      if (!items.length) continue;
+      shown += items.length;
+      list.appendChild(el('div', 'section-h', esc(g)));
+      for (const c of items) list.appendChild(cmdRow(c));
+    }
+    if (!shown) list.appendChild(el('div', 'empty', q ? 'No commands match' : 'No commands (is Emacs running?)'));
+  }
+  async function openCommands() {
+    closeSheetNow();
+    try {
+      await cmdList();
+      renderCommands();
+      $('commands-hint').textContent = cmd.list.length + ' commands';
+      openSheet('sheet-commands');
+      setTimeout(() => $('commands-filter').focus(), 80);
+    } catch (e) { toast('Commands: ' + e.message, true); }
+  }
+  $('commands-filter').addEventListener('input', () => { cmd.filter = $('commands-filter').value; renderCommands(); });
+  // The gear sheet (Home ⋯) and chat ⋯ both offer Commands.
+  $('ap-commands').addEventListener('click', () => { closeSheetNow(); openCommands(); });
+
+  // Inline argument form for a command: one field per declared arg.
+  function argField(a, c) {
+    const wrap = el('label', 'field cmd-arg');
+    wrap.innerHTML = '<span>' + esc(a.name) + '</span>';
+    if (a.type === 'choice') {
+      const chips = el('div', 'chips');
+      (c.choices || []).forEach(ch => {
+        const b = el('button', 'chip'); b.type = 'button';
+        b.textContent = ch;
+        b.addEventListener('click', () => chips.querySelectorAll('.on').forEach(x => x.classList.remove('on')) || b.classList.add('on'));
+        chips.appendChild(b);
+      });
+      wrap.appendChild(chips);
+      return wrap;
+    }
+    const inp = document.createElement('input');
+    inp.type = a.type === 'number' ? 'text' : 'text';
+    inp.autocapitalize = 'off'; inp.autocorrect = 'off'; inp.spellcheck = false;
+    inp.inputMode = a.type === 'number' ? 'decimal' : 'text';
+    if (a.type === 'file') { inp.placeholder = '~/'; inp.value = '~/'; }
+    else if (a.type === 'number') inp.placeholder = '0';
+    wrap.appendChild(inp);
+    return wrap;
+  }
+  function renderCommandArgs(c) {
+    const list = $('commands-list');
+    list.textContent = '';
+    list.appendChild(el('div', 'section-h', esc(c.label || c.name)));
+    const form = el('div', 'cmd-form');
+    for (const a of c.args || []) form.appendChild(argField(a, c));
+    const row = el('div', 'sheet-actions');
+    const back = el('button', 'btn ghost', 'Back'); back.type = 'button';
+    back.addEventListener('click', renderCommands);
+    const run = el('button', 'btn primary', 'Run'); run.type = 'button';
+    run.addEventListener('click', () => submitCommand(c));
+    row.appendChild(back); row.appendChild(run);
+    form.appendChild(row);
+    list.appendChild(form);
+    const first = list.querySelector('input, .chips .chip');
+    if (first) setTimeout(() => first.focus(), 60);
+  }
+  function submitCommand(c) {
+    const args = [];
+    for (const a of c.args || []) {
+      const wrap = [...$('commands-list').querySelectorAll('.cmd-arg')].find(w => w.querySelector(':scope > span').textContent === a.name);
+      if (!wrap) { toast('Missing argument: ' + a.name, true); return; }
+      if (a.type === 'choice') {
+        const on = wrap.querySelector('.chip.on');
+        if (!on) { toast('Pick ' + a.name, true); return; }
+        args.push(on.textContent);
+        continue;
+      }
+      const v = wrap.querySelector('input').value;
+      if (a.type === 'number') {
+        if (!/^-?[0-9]+(\.[0-9]+)?$/.test(v.trim())) { toast(a.name + ': enter a number', true); return; }
+        args.push(parseFloat(v.trim()));
+      } else {
+        args.push(v);
+      }
+    }
+    runCommand(c, args);
+  }
+  async function runCommand(c, args) {
+    const btn = $('commands-list').querySelector('.btn.primary');
+    if (btn) btn.disabled = true;
+    try {
+      const j = await api('api/command', { name: c.name, args });
+      if (j.error) toast(j.error, true);
+      else if (j.started) toast('Started: ' + (c.label || c.name));
+      else toast(j.value != null ? String(j.value) : (c.label || c.name) + ' done');
+      if (!(c.args && c.args.length) || !btn) closeSheet();
+      else renderCommands();
+    } catch (e) {
+      toast(e.message, true);
+      if (btn) { btn.disabled = false; }
+    }
+  }
 
   // ------------------------------------------------------------- capture
 
@@ -4830,7 +4975,7 @@
   measureComposer();
 
   // Exposed for tests and debugging.
-  window.AcpApp = { chat, handle, finishReplay, sessions: () => sessions, refreshSessions, openDoc, openCapture, openWaiting, navigate, setQuote, openEdit, edit,
+  window.AcpApp = { chat, handle, finishReplay, sessions: () => sessions, refreshSessions, openDoc, openCapture, openWaiting, navigate, setQuote, openEdit, edit, openCommands,
     // Mark up (markup.js) reaches the app through these.
     api, toast, esc, openSheet, closeSheet, closeSheetNow, sessionName, sessionMeta, timeAgo, state, apGet };
 })();
