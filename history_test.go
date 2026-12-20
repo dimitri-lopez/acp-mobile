@@ -99,6 +99,44 @@ func makeStateDB(t *testing.T, now time.Time) string {
 	return path
 }
 
+func TestPreviewKeepsNewlines(t *testing.T) {
+	path := makeStateDB(t, time.Now())
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	const id = "20261218_123456_9abc0000"
+	now := float64(time.Now().Unix())
+	if _, err := db.Exec(`INSERT INTO sessions VALUES (?, 'local', 'acp', 'Multi-line prompt', '/tmp', ?, ?, 3, 0)`,
+		id, now-120, now); err != nil {
+		t.Fatal(err)
+	}
+	body := "Thread: mobile UI pass 2\n\n- first item\n- second item\n\nUse `code` here and a **bold** word."
+	if _, err := db.Exec(`INSERT INTO messages (session_id, role, content, timestamp) VALUES (?, 'user', ?, ?)`,
+		id, body, now-60); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO messages (session_id, role, content, timestamp) VALUES (?, 'assistant', ?, ?)`,
+		id, "Working on it.", now); err != nil {
+		t.Fatal(err)
+	}
+	_, msgs, err := queryHermesPreview(context.Background(), db, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(msgs) == 0 || msgs[0].Role != "user" {
+		t.Fatalf("preview messages = %+v", msgs)
+	}
+	got := msgs[0].Text
+	if !strings.Contains(got, "\n") {
+		t.Fatalf("newlines collapsed in preview message: %q", got)
+	}
+	if !strings.Contains(got, "- first item\n- second item") {
+		t.Errorf("markdown list items merged: %q", got)
+	}
+}
+
 func TestValidHermesID(t *testing.T) {
 	good := []string{"20261212_114318_8cfbed0b", "20261212_155257_a76206",
 		"local-4a9281bb63bb746b4a216b3cb51ac5e962464b171112e1678a3e7d209115122f"}

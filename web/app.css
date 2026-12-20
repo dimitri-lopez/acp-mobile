@@ -768,8 +768,6 @@ svg.li { width: 1.15em; height: 1.15em; fill: none; stroke: currentColor; stroke
 }
 .hh-agent + .hh-day { margin-top: 0; }
 .hrow { min-height: 58px; }
-.hrow .dot { display: none; }
-.hrow.is-live .dot { display: block; background: var(--ok); box-shadow: 0 0 8px var(--ok); }
 .hrow .p { display: flex; align-items: center; gap: 6px; }
 .hrow .hh-line { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hrow .tm { font-size: calc(14px * var(--ts)); }
@@ -1489,3 +1487,35 @@ button.hh-day .hh-chev { margin-left: 0; }
 .cm-o-papermeta .cm-o-pmdot { color: var(--faint); }
 .cm-o-papermeta .cm-o-pmau { color: var(--muted); }
 /* ---- end pass2-read ---- */
+
+/* ---- pass2-home ---- */
+/* Needs-you compact rows (title · status · age), +N more, project chips,
+   attach-image strip, and the gear-sheet upload. Theme tokens only. */
+.nrow { touch-action: pan-y; }
+.nrow .blob.av { width: 30px; height: 30px; border-radius: calc(var(--radius-btn) * .8); margin-right: 8px; }
+.nrow .blob.av.pi { font-size: calc(21px * var(--ts)); }
+.st-dot.warn { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--warn); margin-right: 8px; box-shadow: 0 0 7px var(--warn); }
+.needs-more { display: flex; align-items: center; gap: 5px; margin: 4px 0 2px 19px; padding: 7px 12px 7px 18px; border: 0; border-left: 1.5px solid var(--rim);
+  background: none; color: var(--accent); font: 600 calc(13.5px * var(--ts)) var(--font-ui); cursor: pointer; }
+.needs-more:active { background: var(--press); }
+.sproj { display: inline-block; margin-left: 7px; padding: 0 6px; border: 1px solid var(--rim); border-radius: var(--radius-chip);
+  color: var(--muted); font: 500 calc(10.5px * var(--ts))/1.5 var(--font-ui); letter-spacing: .02em; vertical-align: 1px; white-space: nowrap; }
+.nrow .t .sproj, .srow .t .sproj { max-width: 38%; overflow: hidden; text-overflow: ellipsis; }
+.agent > .blob.av { width: 30px; height: 30px; }
+.agent > .blob.av.pi { font-size: calc(21px * var(--ts)); }
+#new-cwd-chips .chip b { font-weight: 700; color: var(--text); }
+
+/* Attach images: thumbnail strip above the composer. */
+.attach-strip { display: flex; gap: 8px; overflow-x: auto; padding: 6px 16px 0; }
+.att { position: relative; flex: none; width: 56px; height: 56px; border-radius: var(--radius-chip); overflow: hidden; border: 1px solid var(--rim); background: var(--surface-2); }
+.att img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.att .att-x { position: absolute; top: 2px; right: 2px; width: 20px; height: 20px; border-radius: 6px; background: var(--scrim); color: #fff; }
+.att .att-x svg { width: 12px; height: 12px; }
+.chip.attach { color: var(--accent); }
+
+/* Gear-sheet upload: saved paths with a copy button. */
+.up-paths { margin: -4px 0 12px; }
+.up-path { display: flex; align-items: center; gap: 8px; padding: 4px 0; }
+.up-path code { flex: 1; min-width: 0; font: 400 calc(12px * var(--ts))/1.4 var(--font-mono); color: var(--muted); overflow-wrap: anywhere; }
+.up-path .icon-btn { flex: none; }
+/* ---- end pass2-home ---- */

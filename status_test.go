@@ -127,6 +127,47 @@ func TestSessionStatusStubRunner(t *testing.T) {
 	}
 }
 
+func TestAttachSummariesBackfillsMissing(t *testing.T) {
+	now := time.Now()
+	makeStateDB(t, now)
+	t.Setenv("ACP_MOBILE_STATE_DIR", t.TempDir())
+	resetStatusState()
+	t.Cleanup(resetStatusState)
+	oldRunner := statusRunner
+	t.Cleanup(func() { statusRunner = oldRunner })
+
+	id := "local-4a9281bb63bb746b4a216b3cb51ac5e962464b171112e1678a3e7d209115122f"
+	calls := 0
+	statusRunner = func(ctx context.Context, sid string) (string, error) {
+		calls++
+		if sid != id {
+			return "", errors.New("unexpected id " + sid)
+		}
+		return "Backfilled summary for the session.\n", nil
+	}
+
+	// An idle live session with no cached summary queues one.
+	sessions := []sessionInfo{{Pid: 4242, SessionID: id, State: "idle"}}
+	attachSessionSummaries(context.Background(), sessions)
+	waitFor(t, func() bool { return summaryFor(id, 2) != "" })
+	if got := summaryFor(id, 2); got != "Backfilled summary for the session." {
+		t.Fatalf("summary = %q", got)
+	}
+	if calls == 0 {
+		t.Fatal("no backfill queued")
+	}
+
+	// A working session is left alone (its summary comes at turn end).
+	calls = 0
+	resetStatusState()
+	working := []sessionInfo{{Pid: 4242, SessionID: id, State: "working"}}
+	attachSessionSummaries(context.Background(), working)
+	time.Sleep(60 * time.Millisecond)
+	if calls != 0 {
+		t.Errorf("working session queued a backfill: %d calls", calls)
+	}
+}
+
 func dbForTest(t *testing.T) *sql.DB {
 	t.Helper()
 	db, err := openStateDB(stateDBPath())

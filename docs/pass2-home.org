@@ -1,0 +1,50 @@
+#+title: pass2-home: report
+#+startup: overview
+
+Worker area =home=, branch =p2-home=. Screenshots: =~/.hermes/cache/scratch/p2-home-shots/= (hermes + pomegranate).
+
+* Item 1 — Home: "Needs you" fills the first two screens
+DONE
+- What changed: =web/app.js= =renderDash= now renders the Needs-you list as compact rows (=needsRow=) instead of the tall =sessionCard=; =sessionCard= was removed.
+- Rows are History-shaped (title · one-line status · age), show only 3, then a =+N more= button that expands in place (=needsExpanded=).
+- Blocking prompts (state =permission=) keep a coloured warn dot and already sort first (existing =rank=).
+- Swipe left on a non-permission row marks it read (=Gestures.hswipe= in =needsRow=); the ⋯ menu also gained a "Mark read" row (=sessionActions=).
+- The "reply" pill is gone.
+- Live sessions are hidden from History: =hhRender= filters =hhIsLive(it)=, and =hhMarkLive= re-renders only when live membership changes.
+- Verified: DOM check =needsCount: 3= + =moreText: "+4 more"=; swipe test moved =+4 more= → =+3 more= and the first title changed; =p2-home-livecheck.js= reports =live titles still in History: []=. Screenshots =hermes-home.png=, =pomegranate-home.png=, =hermes-history.png=, =pomegranate-history.png=.
+
+* Item 2 — Previews: no full paths, no raw org
+DONE
+- What changed: =web/app.js= =previewText= (used by =needsRow=, =sessionRow=, =hhRow=) shortens =~/…/dir/name.ext= to =`name.ext`= (kept as a code span) and strips raw =#+keyword:= prefixes; callers already prefer =s.summary= first.
+- Backfill: =status.go= =attachSessionSummaries= now queues =maybeSummarize= for a live Hermes session with no cached summary (skipping =working= sessions, whose note is written at turn end).
+- Verified: Node regex test of =previewText= (=~/Dropbox/notes/life/processing/inbox.org= → =`inbox.org`=, =#+title: Inbox= → =Inbox=, URLs and already-backticked paths untouched). Backfill by =TestAttachSummariesBackfillsMissing= and =curl /api/sessions= (rows carry =summary=). Screenshots =hermes-home.png= (needs rows show "Backfilled test summary …").
+
+* Item 3 — Rows lead with title and state, not the agent
+DONE
+- What changed: =web/app.js= Live group header drops the =<span class="name">= agent text (avatar + project tag remain); =needsRow= leads with state icon + avatar (=blobFor=) + title + project chip; =sessionRow= gains an optional project chip when two rows in a group share a title.
+- Verified: DOM check =agentHeaders: name=null=; needs rows carry =chip: "life" / "notes"=; screenshots =hermes-home.png= (Live headers show avatar + monospace project, no "Hermes Agent").
+
+* Item 4 — BUG: History preview renders long prompts as code
+DONE
+- What changed: =history.go= added =truncateRunesNL= (keeps newlines, trims only leading/trailing whitespace) and =queryHermesPreview= / =ompPreview= use it instead of =truncateRunes=; titles and one-line snippets still collapse via =snippetText=.
+- Verified: =TestPreviewKeepsNewlines= (newlines + "- first item\n- second item" list preserved) passes; =curl /api/history/preview= returns message text with =\\n= intact.
+- Note: the exact repro session ("Thread: mobile UI pass 2", =local-8a6d09623647f6=) is now live/working, so item 1 hides it from History; the fix is verified at the API + Go-test level instead of that sheet's screenshot.
+
+* Item 5 — New session: paths in the sheet
+DONE
+- What changed: =web/app.js= =openedPath= maps =~/.dropbox-hm/Dropbox/= back to =~/Dropbox/=; =openNewAgent= shows =openedPath= and =boldLastSegment= for chips; =web/index.html= =#sheet-new= gained a "Harness" pick above Directory.
+- Harness: the server's =handleSpawn= only starts Hermes (=agent-shell-hermes-make-agent-config=), so the sheet offers Hermes only.
+- Verified: screenshots =hermes-new-sheet.png=, =pomegranate-new-sheet.png= show "Harness · Hermes" and chips =~/Dropbox/notes/life= with bold =life=, not =~/.dropbox-hm/Dropbox/…=. No session was started.
+
+* Item 6 — Chat: attach images from the phone
+DONE
+- What changed: new =upload.go= (=handleUpload=: multipart, =image/*= only, ≤20 MB per file, ≤20 files, saves =~/Dropbox/agent-markup/uploads/YYYY-MM-DD/<HHMMSS>-<safe-name><ext>=, returns =~/…= paths); registered in =main.go= beside the other API routes and given a 421 MB body cap.
+- Client: =web/app.js= =padAttachButton= adds "Attach image" to the + pad; =attachImages=/=renderAttach= upload and show thumbnails in =#attach-strip= (with an x each); =sendText= appends the paths to the message one per line and clears the strip; the Appearance sheet gained an "Upload images" row (=ap-upload=) with copy buttons (=showSavedPaths=).
+- Verified: =TestUploadRejectsNonImage= / =TestUploadSavesPNGUnderUploads= / =TestUploadRejectsOversize= pass; =curl -F file=@…= saved and =GET /api/file= served the thumbnail; puppeteer =elementHandle.uploadFile= produced =attach strip: {hidden:false, n:1}=; screenshots =hermes-pad-attach.png=, =hermes-attach-strip.png=, =hermes-gear-upload.png=. The tiny test PNG was deleted afterwards.
+
+* Unsure
+- The backfill runs on the first =/api/sessions= poll for every idle live session lacking a summary (one cheap OpenCode Go call each, cached after). Tested here with a stub script via a systemd drop-in so no real model calls ran; the drop-in and stub were removed and the cache cleared afterwards.
+- =sessionMeta= is still exported on =window.AcpApp= but no longer used by the dashboard (kept for markup.js / other workers).
+
+* Commits
+- (list follows =git log --oneline b7d5918..HEAD=)

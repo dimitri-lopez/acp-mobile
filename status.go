@@ -264,6 +264,19 @@ func attachSessionSummaries(ctx context.Context, sessions []sessionInfo) {
 			sessions[i].Summary = sums
 		}
 	}
+	// Backfill: a live session that predates the summary cache (or whose
+	// summary was never written) gets one queued now. Working sessions are
+	// skipped — a mid-turn note would describe an unfinished state; the
+	// working→idle transition queues one when the turn ends.
+	for i := range sessions {
+		s := &sessions[i]
+		if !validHermesID.MatchString(s.SessionID) || s.State == "working" {
+			continue
+		}
+		if summaryFor(s.SessionID, counts[s.SessionID]) == "" {
+			maybeSummarize(s.SessionID)
+		}
+	}
 }
 
 func attachHistorySummaries(items []historyItem) {
