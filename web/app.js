@@ -705,6 +705,8 @@
     u.search = '?sock=' + pid;
     return u.href;
   }
+  // Replay boundary markers sent by the server around the replay burst.
+  const REPLAY_BEGIN = 'acp-mobile/replay_begin', REPLAY_END = 'acp-mobile/replay_end';
   function prefetch(pid) {
     if (!pid || pid === chat.pid || parked.has(pid) || prefetching.has(pid)) return;
     prefetching.add(pid);
@@ -717,10 +719,14 @@
       ws.onmessage = e => late.push(e.data);
       adopt(pid, ws, msgs, late);
     };
+    let marked = false; // server sends replay_begin/replay_end: no guessing from silence
     ws.onopen = () => { timer = setTimeout(done, 700); };
     ws.onmessage = e => {
-      try { msgs.push(JSON.parse(e.data)); } catch (_) {}
-      clearTimeout(timer); timer = setTimeout(done, 150);
+      let m; try { m = JSON.parse(e.data); } catch (_) { return; }
+      if (m.method === REPLAY_BEGIN) { marked = true; clearTimeout(timer); timer = setTimeout(done, 60000); return; }
+      if (m.method === REPLAY_END) { clearTimeout(timer); done(); return; }
+      msgs.push(m);
+      if (!marked) { clearTimeout(timer); timer = setTimeout(done, 150); }
     };
     ws.onclose = () => { prefetching.delete(pid); clearTimeout(timer); };
   }
@@ -836,6 +842,7 @@
     const ws = new WebSocket(u.href);
     chat.ws = ws;
     chat.replaying = true;
+    chat.replayMarked = false;
     chat.replayBuf = [];
     chat.replayStart = Date.now();
     chat.replayHasCmds = false;
@@ -852,12 +859,32 @@
     ws.onmessage = e => {
       let msg;
       try { msg = JSON.parse(e.data); } catch (_) { return; }
+      if (msg.method === REPLAY_BEGIN) {
+        // The server marks the replay's end explicitly: stop guessing it
+        // from silence (a slow link or a big replay made that end early).
+        chat.replayMarked = true;
+        clearTimeout(chat.replayTimer);
+        chat.replayTimer = setTimeout(finishReplay, 60000);
+        return;
+      }
+      if (msg.method === REPLAY_END) {
+        if (!chat.replaying) return;
+        chat.replayMarked = false;
+        clearTimeout(chat.replayTimer);
+        // A just-resumed session keeps streaming its history from Emacs:
+        // fall back to the quiet rule until available_commands_update.
+        if (chat.resuming && !chat.replayHasCmds) chat.replayTimer = setTimeout(finishReplay, replayIdle());
+        else finishReplay();
+        return;
+      }
       if (chat.replaying) {
         chat.replayBuf.push(msg);
         if (msg.method === 'session/update' && msg.params && msg.params.update &&
             msg.params.update.sessionUpdate === 'available_commands_update') chat.replayHasCmds = true;
-        clearTimeout(chat.replayTimer);
-        chat.replayTimer = setTimeout(finishReplay, replayIdle());
+        if (!chat.replayMarked) {
+          clearTimeout(chat.replayTimer);
+          chat.replayTimer = setTimeout(finishReplay, replayIdle());
+        }
         if (chat.resuming && Date.now() - chat.replayNoteAt > 250) replayNote();
       } else {
         chat.streamAt = Date.now();

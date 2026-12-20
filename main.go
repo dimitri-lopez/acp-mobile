@@ -992,6 +992,10 @@ func jsonRPCError(id json.RawMessage, code int, message string) []byte {
 // Reads the replay, keeping only responses and the last N notifications,
 // then forwards live traffic.
 func bridgeWebSocket(ws *websocket.Conn, sockPath string) {
+	// Tell the app the replay starts now and will end with replay_end, so it
+	// does not have to guess the end from a pause (compacting a big replay
+	// or a slow link both pause longer than its quiet timer).
+	websocket.Message.Send(ws, replayBeginMsg)
 	conn, err := net.Dial("unix", sockPath)
 	if err != nil {
 		log.Printf("ws: connect to %s: %v", sockPath, err)
@@ -1041,7 +1045,13 @@ func bridgeWebSocket(ws *websocket.Conn, sockPath string) {
 
 	conn.SetDeadline(time.Time{})
 
-	// Send full replay: all responses + all notifications
+	// Send the replay: all responses, then the notifications compacted
+	// (merged tool update runs, trimmed payloads; see replaycompact.go).
+	rawCount := len(notifications)
+	notifications = compactReplay(notifications)
+	if rawCount != len(notifications) {
+		log.Printf("ws: replay compacted %d -> %d notifications", rawCount, len(notifications))
+	}
 	for _, line := range responses {
 		websocket.Message.Send(ws, string(line))
 	}
@@ -1049,6 +1059,7 @@ func bridgeWebSocket(ws *websocket.Conn, sockPath string) {
 		websocket.Message.Send(ws, string(line))
 	}
 
+	websocket.Message.Send(ws, replayEndMsg)
 	log.Printf("ws: replay %d responses + %d notifications",
 		len(responses), len(notifications))
 
