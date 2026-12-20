@@ -377,6 +377,10 @@ From markup [[file:~/Dropbox/agent-markup/2026-12-20-030948.org][2026-12-20 03:0
 - Now: each list card has a 120 px figure on the left, so title and ★ line squeeze into ~60% of the width and the ★ line clamps at 2 lines; the Card icon and ⋯ sit in the title row.
 - Default: list cards without the figure: title (2 lines), year · authors, then the ★ headline at full width up to 4 lines; the → line too when it fits. Figures come back with the grid toggle in the header (grid = figure tiles), and a "Figures in list" switch in Appearance for whoever wants both. The Card icon leaves the row (card opens from the paper and from the peek). Aim: 5 papers per screen with more gist each.
 
+*** TODO No time estimates on papers, anywhere
+- Markup [[file:~/Dropbox/agent-markup/2026-12-20-031116.org][2026-12-20 03:11]], pin 1: "drop these time estimates everywhere on academic papers".
+- Now: "43 min left" in the accent colour on started papers (the pass 1 reading-time option 1), plus minutes in the peek and the resume note.
+- Default: remove every reading-time number for papers (list, grid, peek, the "resume" chip in the paper); progress shows only as the existing thin progress bar. The server can stop computing =minutes=.
 *** TODO Expand a card in steps, not all at once
 - Markup [[file:~/Dropbox/agent-markup/2026-12-20-031044.org][2026-12-20 03:10]], pin 1: "the read more should have more buttons that have to be pressed if you need to read more and more so the user doesn't feel the need to collapse again (when it isn't needed) just to scroll to the next paper".
 - Now: one More ▾ opens everything (full gist, Read first, Questions, For EMBERS); the parag2021 card grows to ~1800 px, so he collapses it to get to the next paper.
