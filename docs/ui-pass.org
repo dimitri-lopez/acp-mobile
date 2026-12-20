@@ -296,6 +296,12 @@ Markups collected until he says go; nothing built yet.
 - Now: while busy a large red stop square sits in the composer between the field and Send.
 - Default: no stop button in the composer; long-press the header ⋯ stops the turn (haptic tick + toast "Stopped"), and ⋯ → Stop is the tap fallback. The working progress line under the header stays as the busy signal. Ask: keep Esc · stop in the + pad too? Default: yes.
 
+*** TODO Answered permission requests fold into the step line
+- Markup [[file:~/Dropbox/agent-markup/2026-12-20-023654.org][2026-12-20 02:36]], pin 1: "these approve edits keep polluting my viewer? I don't even end up deciding on them".
+- Now: every "Approve edit" request stays in the thread as a big card with the full path (clipped off the right edge) and the whole diff, even after it was answered elsewhere (Emacs or an auto-approve rule) and he never saw it.
+- Default: only an open request he can answer shows as a card. Once answered, it becomes part of the folded step line ("✓ 4 steps · 1 approved"), and its diff is visible only when that line is expanded. Cards show the file name, not the full path, and wrap instead of overflowing.
+- To check at build time: why these reach the phone at all if Emacs answers them, and whether Hermes's approval mode for scratch files should skip asking.
+
 ** Home
 From markup [[file:~/Dropbox/agent-markup/2026-12-20-023610.org][2026-12-20 02:36]] (4 pins).
 *** TODO BUG: Underscores in previews eaten as italics
