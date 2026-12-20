@@ -149,6 +149,118 @@ His words (2026-12-19): "Can we add a feature such that I won't lose any content
 - Said (pin 5 of 23:43): "It would be great to have a graph view, so take my current inbox and show them in some project space so I can look through them easier? Probably tabled as well".
 - Parked. Open question: which inbox (Read queue, org inbox, or both), and what places items in "project space" (shared tags, links between notes, or embedding similarity)?
 
+* Pass 2 (2026-12-19)
+Agent audit, not a markup: dev instance (:8093), headless Chromium at 384×783, both themes, 48 screens; full-size single screens in =~/.hermes/cache/scratch/p2/=.
+
+[[file:~/Dropbox/agent-markup/pass2/montage-hermes.jpg]]
+
+[[file:~/Dropbox/agent-markup/pass2/montage-pomegranate.jpg]]
+
+Scripts: =~/.hermes/cache/scratch/jsd/pass2-audit.js= (screens + timings), =pass2-probe.js= (bug repros).
+Each item: what is there now, why it grates, default fix. Bugs were reproduced before filing.
+
+Timings (dev, headless; the phone adds network):
+| Path                                   | Now          | Note                                          |
+|----------------------------------------+--------------+-----------------------------------------------|
+| Boot → first rows                      | 0.5 s        | status line waits for =/api/sessions= (1 s)   |
+| =POST /api/sessions=                   | 0.55–0.6 s   | every call, Home polls it every 6 s           |
+| Open a chat (cold)                     | 0.9–1.2 s    | full replay                                   |
+| Back to a parked chat                  | 20–60 ms     | good                                          |
+| Back to a chat 4 switches ago          | 0.7–0.9 s    | evicted: =PARK_MAX= is 3                      |
+| History preview sheet                  | 0.1 s        | good                                          |
+| Reports / Read list                    | 0.1 / 0.16 s | Read once took 2.3 s; not reproduced          |
+| Open a report / paper                  | 0.05–0.3 s   | good                                          |
+
+** Top 5
+*** TODO BUG: Idle chats look busy (typing dots, Stop, progress bar)
+- Now: 3 of 7 idle sessions open with the "• • •" typing row; one also shows the red Stop button and the progress line. =/api/sessions= says idle for all of them; =AcpApp.chat.busy= is true.
+- Why: the multiplex replay of a turn driven from Emacs or Discord has no turn end, so the client stays "busy" forever. The server already handles this (=staleWorkingSecs=), the chat does not. A Stop button on an idle session invites a wrong tap, and the dots make him wait for nothing.
+- Default: after replay, if the replay ends busy but the server row says idle (or the socket has been silent past =staleWorkingSecs=), clear =chat.busy=. Same check when a parked chat is unparked.
+*** TODO Home: "Needs you" fills the first two screens
+- Now: every session whose last turn ended unread is a "Needs you" card, about 170 px tall each (title, reply pill, agent line, 3-line preview, Open + Mark read buttons). With 7 of 8 live sessions in it, Live, Usage and History start two screens down. The same sessions then repeat under Live and History > Today.
+- Why: it is mostly unread replies, not blockers. Big buttons for the common action (open) cost the space he keeps asking for.
+- Default: compact rows like History (title · status line · age); tap opens, swipe left marks read; blocking prompts (permission, question) keep a coloured dot and sort first. Show 3, then "+4 more". Drop the "reply" pill (every row is a reply). Hide live sessions from History; they are already in Live.
+*** TODO Speed: the session list costs 0.6 s on every call, and the 4th chat is cold
+- Now: =handleSessions= dials every multiplex socket and reads its full replay until idle, on every request; Home polls every 6 s and the boot status line waits on it. =PARK_MAX = 3=, so cycling through 4+ chats costs a full replay (0.7–0.9 s) each time.
+- Why: "fidget-fast" is the bar; 0.9 s counts as slow.
+- Default: a background refresher keeps the probe result in memory (refresh on socket mtime change), so the endpoint answers in a few ms; raise =PARK_MAX= to 6, still skipping histories over ~1500 messages.
+*** TODO BUG: Pager dots and reading crumbs draw over text
+- Now: in chat, the pager dots sit at y = 58 px, exactly the top of the thread, with no background, so they land on the first line of text. In read mode, once the header auto-hides, the crumb row ("Introduction") floats over the paper with a transparent background.
+- Default: dots move into the header under the title (or get the bar's surface); the crumb row gets the bar's surface and a hairline when the header is hidden.
+*** TODO Reports is two-thirds agent scratch
+- Now: 29 of 44 rows come from =~/.hermes/cache/scratch=: paper backups (=papers-backup-001833=, =-refs=, =-math=: copies of papers already in Read), test fixtures ("A paper" twice from =remark-rt=), and research =out.org= files that scratch pruning will delete in 24 h.
+- Why: pass 1 took papers and markups out; scratch brings them back as copies.
+- Default: drop the scratch root; agents that write a report save it under one reports folder (e.g. =~/Dropbox/notes/reports/=), which is the only scratch-free root besides retros. See question 2.
+
+** Global
+*** TODO One capture button, and the pencil means edit
+- Now: Home has Capture twice (header pencil + dock); Reports and Read have it in the header too. The same pencil glyph is used for Capture, Mark up, Rename and New agent.
+- Default: capture lives in the dock (and ⋯ menus) with its own inbox-tray icon; headers keep their slot for the view's own action; pencil only for Edit/Rename.
+*** TODO Denser, shorter ⋯ menus
+- Now: menu rows are ~54 px; the doc ⋯ has 10 rows (About, Outline, Search, Fold all, Unfold all, Rendered export, Reload from disk, Quick capture, Mark up, Copy path) and fills the screen; Copy path and Rendered export share an icon.
+- Default: 40 px rows; rare items (Rendered export, Reload from disk, Reconnect) behind a final "More…" row; Fold/Unfold as one toggle row.
+*** TODO Sheet corners: 26 px → blocky
+- Now: =.sheet= has =border-radius: 26px 26px 0 0=, the last round corner left.
+- Default: use the card radius token (~14 px at the top edge).
+*** TODO Dock: smaller, hides on scroll
+- Now: four ~56 px buttons with labels float over the list; content scrolls under them with no fade (Needs-you buttons and Live rows show through).
+- Default: 48 px icon-first dock with small labels that hides on scroll down and returns on scroll up, like the doc header.
+*** TODO Background art behind reading text
+- Now: the pomegranate illustration shows through paper and report text at "subtle" strength.
+- Default: art off (plain surface) in the org view and Read; keep it on Home and chat.
+
+** Home
+*** TODO Status line: words, not bare numbers
+- Now: "● 7 ● 1 ○ 8 Personal 62%"; the counts have no labels and the total adds nothing.
+- Default: "7 unread · 1 working · Personal 62%"; zero counts hidden, total dropped.
+*** TODO Previews: no full paths, no raw org
+- Now: previews show =~/Dropbox/notes/life/processing/inbox.org= and =#+title: Inbox= as code; one preview is a bare URL. Dev has no status-summary cache, so it shows last-reply snippets; β has only a few summaries cached.
+- Default: shorten paths to the file name in every preview; prefer the two-sentence status line and backfill it for live sessions missing one.
+*** TODO Rows lead with title and state, not the agent
+- Now: Needs-you rows say "life · Hermes Agent", "embers-preprint · OMP-NEU Agent"; Live groups under "Hermes Agent acp-mobile". Two sessions are both titled "EMBERS preprint".
+- Default: avatar only (Hermes / π), project as a small chip; duplicate titles get the project chip so they differ.
+
+** Chat
+*** TODO Bell only for blockers
+- Now: the header bell shows "6" in every chat because six sessions have unread replies.
+- Why: a badge that never clears stops meaning anything.
+- Default: the bell counts only permission prompts and questions waiting on him; unread replies show as the pager dots' colour.
+*** TODO Context chip: always a %
+- Now: the chip opens as "~234k" and flips to "~23%" a moment later.
+- Default: show "~23%" from the start (stored-transcript estimate ÷ the model's window, which is known).
+*** TODO Quick-replies pad covers half the thread
+- Now: + opens a 6-row grid: Esc · stop, 7 answers, then 13 slash commands (/help, /version, …).
+- Default: one row of answers, one horizontally scrolling row of slash commands (from the agent's =available_commands=); Esc · stop only while busy.
+
+** History
+*** TODO BUG: History preview renders long prompts as code
+- Now: in the preview sheet, a long user message shows as monospace code chunks (repro: this thread's first message). =/api/history/preview= collapses newlines (=strings.Fields=), so list items merge and backtick pairs shift; rendering the original text is fine.
+- Default: keep newlines in preview message text; trim only leading/trailing space.
+
+** New session
+*** TODO (adds to the existing New session item) Paths in the sheet
+- Now: directory chips show resolved paths (=~/.dropbox-hm/Dropbox/notes/life=), and the sheet says "New Hermes agent" with no harness choice.
+- Default: show the path as opened (=~/Dropbox/notes/life=), last segment bold; the harness pick from the existing item goes first.
+
+** Read
+*** TODO BUG: Gist prefixes still show
+- Now: 8 of 12 gists keep "They did:", "They compared", "Headline result:", "Result:" and get a plain • instead of → / ★; =wolffram2023= shows raw ==FrozenBaseline==.
+- Default: widen the prefix map (They did/compared/ran → →, Headline result/Result → ★) and render org verbatim/emphasis in gists.
+*** TODO Cards are ~400 px; the grid is not denser
+- Now: the list fits 3 papers per screen; the grid's cards are ~600 px tall each because the full gist sits under the figure.
+- Default: list shows only the ★ headline until expanded; grid shows figure, title and year only (gist in the long-press peek).
+
+** Org view
+*** TODO Title twice at the top
+- Now: the header shows the title (2 lines) and the big =#+title= sits right below it.
+- Default: the header title stays empty until the big title scrolls out of view.
+*** TODO Papers: year and authors under the title
+- Now: =yang2014-filter-comparison/paper.org= opens with title + "literature" tag; no year or authors (rule: papers always show the year).
+- Default: a small "year · first … last author" line under the title in read mode, from the paper's keywords.
+*** TODO =---= and =--= as dashes
+- Now: "filters---a basic particle filter" shows three hyphens.
+- Default: display =---= as — and =--= as – outside code and math, raw at the caret (as org export does).
+
 * Done since the catalog started
 - (filled in as items ship)
 - Global: Everything a touch smaller — =--ts= .86, read size 15/16 px, icon buttons 38 px, bars 56 px, lighter header buttons.
