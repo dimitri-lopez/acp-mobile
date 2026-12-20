@@ -21,9 +21,11 @@ package main
 // it when the source buffer is opened.
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -274,16 +276,40 @@ func applyRemark(src, op string, in remark) (map[string]interface{}, int, error)
 	remarkMu.Lock()
 	defer remarkMu.Unlock()
 	notes := remarkNotesPath(src)
-	d, err := loadRemarkDoc(notes)
-	if err != nil {
+	// Emacs-forward: read the notes through their Emacs buffer (unsaved
+	// edits included) and write back through it with a tick check.
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	viaEmacs := false
+	var tick int64
+	var d *remarkDoc
+	if _, statErr := os.Stat(notes); statErr != nil {
+		if os.IsNotExist(statErr) {
+			os.WriteFile(notes, nil, 0o600)
+		}
+	}
+	if m, err := phoneCall(ctx, "dl/phone-visit", notes); err == nil {
+		text, _ := m["text"].(string)
+		t, _ := m["tick"].(float64)
+		tick, viaEmacs = int64(t), true
+		d = &remarkDoc{}
+		if text != "" {
+			d.lines = strings.Split(strings.TrimSuffix(text, "\n"), "\n")
+		}
+	} else if !errors.Is(err, errNoPhoneAPI) {
+		return nil, http.StatusBadGateway, err
+	} else if d, err = loadRemarkDoc(notes); err != nil {
 		return nil, http.StatusInternalServerError, err
 	}
 	rel := filepath.Base(src)
 	a, b := d.fileSection(rel)
 	switch op {
 	case "", "add":
-		srcText, err := os.ReadFile(src)
-		if err != nil {
+		var srcText []byte
+		if m, err := phoneCall(ctx, "dl/phone-visit", src); err == nil {
+			s, _ := m["text"].(string)
+			srcText = []byte(s)
+		} else if srcText, err = os.ReadFile(src); err != nil {
 			return nil, http.StatusInternalServerError, err
 		}
 		runes := []rune(string(srcText))
@@ -341,7 +367,22 @@ func applyRemark(src, op string, in remark) (map[string]interface{}, int, error)
 	default:
 		return nil, http.StatusBadRequest, errString("unknown op")
 	}
-	if err := writeFileAtomic(notes, []byte(d.text())); err != nil {
+	if viaEmacs {
+		tf, err := os.CreateTemp("", "acp-remark-*.org")
+		if err != nil {
+			return nil, http.StatusInternalServerError, err
+		}
+		tf.WriteString(d.text())
+		tf.Close()
+		m, err := phoneCall(ctx, "dl/phone-edit", notes, tick, tf.Name())
+		os.Remove(tf.Name())
+		if err != nil {
+			return nil, http.StatusBadGateway, err
+		}
+		if c, _ := m["conflict"].(bool); c {
+			return nil, http.StatusConflict, errString("notes changed in Emacs; try again")
+		}
+	} else if err := writeFileAtomic(notes, []byte(d.text())); err != nil {
 		return nil, http.StatusInternalServerError, err
 	}
 	a, b = d.fileSection(rel)
