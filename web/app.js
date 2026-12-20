@@ -285,7 +285,7 @@
   // timer counts from when this tab first saw it working.
   const workingSince = new Map((() => { try { return JSON.parse(sessionStorage.getItem('acp-working-since') || '[]'); } catch (_) { return []; } })());
   const SETTLED_AFTER = 24 * 3600; // idle and untouched this long (s): folded under "Settled"
-  let settledOpen = false, dashTick = null;
+  let settledOpen = false, needsExpanded = false, dashTick = null;
   function agentOf(s) { return s.bufferName ? s.bufferName.replace(/ @ .*$/, '') : (s.title || 'Agent'); }
   function initials(name) {
     const w = String(name || '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim().split(' ');
@@ -315,6 +315,38 @@
     catch (_) { return null; }
   }
   // === /pass-home: shared helpers ===
+
+  // === pass2-home: previews and rows ===
+  // One-line previews: shorten full file paths to their file name (kept as a
+  // code span), hide raw `#+keyword:` text, and render inline markdown.
+  // Callers already prefer the two-sentence status summary (s.summary).
+  const PREVIEW_KEYWORD_RE = /(^|[^\w\/`])#\+[A-Za-z0-9_-]+:\s*/g;
+  const PREVIEW_PATH_RE = /(^|[\s("])([~\/][~\w.\-\/]*\/)([\w.\-]+\.(?:org|md|txt|jsonl?|json|py|ts|jsx?|html?|css|sh|el|go|rs|c|cpp|nix|toml|ya?ml))(?![\w.\-\/])/g;
+  function previewText(text) {
+    let s = String(text == null ? '' : text);
+    s = s.replace(PREVIEW_KEYWORD_RE, '$1');
+    s = s.replace(PREVIEW_PATH_RE, '$1`$3`');
+    return rowPreview(s);
+  }
+  // Dropbox is mounted at ~/.dropbox-hm/Dropbox; show paths as opened
+  // (~/Dropbox/...), which is also what the user types and reads.
+  function openedPath(p) {
+    p = shortPath(p || '');
+    return p.replace(/^~\/\.dropbox-hm\/Dropbox\//, '~/Dropbox/');
+  }
+  // Small project chip for a row; used to disambiguate duplicate titles.
+  function projectChip(s) {
+    const p = (s && s.project) || '';
+    if (!p || p === 'Other') return '';
+    return '<span class="sproj">' + esc(p) + '</span>';
+  }
+  // A path with its last segment bold (directory chips in the New sheet).
+  function boldLastSegment(p) {
+    const parts = String(p || '').split('/');
+    const last = parts.pop();
+    return esc(parts.join('/') + (parts.length ? '/' : '')) + '<b>' + esc(last) + '</b>';
+  }
+  // === /pass2-home: previews and rows ===
 
   function clock(ms) {
     const t = Math.max(0, Math.floor(ms / 1000)), h = Math.floor(t / 3600), m = Math.floor(t % 3600 / 60), sec = t % 60;
@@ -375,7 +407,14 @@
     const needs = ord.filter(needsYou);
     if (needs.length) {
       list.appendChild(el('div', 'section-h needs', 'Needs you <span class="count">' + needs.length + '</span>'));
-      for (const s of needs) list.appendChild(sessionCard(s));
+      const shown = needsExpanded ? needs : needs.slice(0, 3);
+      for (const s of shown) list.appendChild(needsRow(s));
+      if (!needsExpanded && needs.length > 3) {
+        const more = el('button', 'needs-more', '+<span>' + (needs.length - 3) + '</span> more');
+        more.type = 'button';
+        more.addEventListener('click', e => { e.stopPropagation(); needsExpanded = true; renderDash(); });
+        list.appendChild(more);
+      }
     }
     const rest = ord.filter(s => !needsYou(s));
     if (rest.length) list.appendChild(el('div', 'section-h', 'Live <span class="count">' + rest.length + '</span>'));
@@ -386,10 +425,12 @@
     for (const s of live) { const k = agentOf(s); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(s); }
     for (const [name, items] of groups) {
       const projects = [...new Set(items.map(s => s.project || '').filter(p => p && p !== 'Other'))];
-      list.appendChild(el('div', 'agent', blobFor(name) + '<span class="name">' + esc(name) + '</span>' +
+      const titles = new Map();
+      for (const s of items) titles.set(sessionName(s), (titles.get(sessionName(s)) || 0) + 1);
+      list.appendChild(el('div', 'agent', blobFor(name) +
         '<span class="tag">' + esc(projects.join(' · ')) + '</span>'));
       const tree = el('div', 'tree');
-      for (const s of items) tree.appendChild(sessionRow(s));
+      for (const s of items) tree.appendChild(sessionRow(s, titles.get(sessionName(s)) > 1));
       list.appendChild(tree);
     }
     if (settled.length) {
@@ -414,37 +455,44 @@
     return more;
   }
 
-  // "Needs you": the question first, answer buttons under it.
-  function sessionCard(s) {
-    const c = el('div', 'card needs');
-    c.setAttribute('role', 'button');
+  // Needs-you compact row (pass2-home): a History-style row — title · status
+  // line · age — with a coloured dot for permission prompts (they sort first)
+  // and the agent avatar + project chip instead of "Hermes Agent" text. Tap
+  // opens the chat; swipe left marks read; ⋯ keeps the mark-read fallback.
+  function needsRow(s) {
+    const r = el('div', 'srow nrow');
+    r.setAttribute('role', 'button');
     const perm = s.state === 'permission';
-    const ask = perm ? (s.lastAgent ? s.lastAgent : 'Permission requested. Answer in the chat.') : (s.lastAgent || (s.lastUser ? 'You: ' + s.lastUser : ''));
-    c.innerHTML =
-      '<div class="row1"><span class="t">' + esc(sessionName(s)) + '</span>' +
-      '<span class="pill ' + (perm ? 'need">permission' : 'unread">reply') + '</span></div>' +
-      '<div class="m">' + esc(sessionMeta(s)) + '</div>' +
-      (ask ? '<div class="ask">' + mdInline(ask) + '</div>' : '') + '<div class="acts"></div>';
-    c.querySelector('.row1').appendChild(moreButton(s));
-    const acts = c.querySelector('.acts');
-    const open = el('button', 'sbtn pri', perm ? 'Answer' : 'Open');
-    open.type = 'button';
-    open.addEventListener('click', e => { e.stopPropagation(); navigate({ view: 'chat', pid: s.pid }); });
-    acts.appendChild(open);
+    const preview = s.summary || s.lastAgent || (s.lastUser ? 'You: ' + s.lastUser : (perm ? 'Permission requested. Answer in the chat.' : ''));
+    const stateIco = perm ? '<span class="st-dot warn" aria-label="permission"></span>' :
+      '<span class="st-flag" aria-label="needs you">' + svgIcon('flag') + '</span>';
+    r.innerHTML = stateIco + blobFor(agentOf(s)) +
+      '<div class="body"><div class="t">' + esc(sessionName(s)) + projectChip(s) + '</div>' +
+      (preview ? '<div class="p">' + previewText(preview) + '</div>' : '') + '</div>' +
+      (s.lastActivity ? '<span class="tm">' + timeAgo(s.lastActivity * 1000) + '</span>' : '');
+    r.appendChild(moreButton(s));
+    r.addEventListener('click', () => navigate({ view: 'chat', pid: s.pid }));
     if (!perm) {
-      const read = el('button', 'sbtn', 'Mark read');
-      read.type = 'button';
-      read.addEventListener('click', e => { e.stopPropagation(); markViewed(s); renderDash(); });
-      acts.appendChild(read);
+      Gestures.hswipe(r, {
+        start() { return true; },
+        move(dx) { r.style.transform = 'translateX(' + Math.min(0, dx) + 'px)'; },
+        end(dx, vx) {
+          r.style.transition = 'transform .15s ease';
+          r.style.transform = '';
+          const done = dx < -64 || vx < -0.5;
+          if (done) { markViewed(s); renderDash(); }
+          else setTimeout(() => { r.style.transition = ''; }, 200);
+        },
+      });
     }
-    c.addEventListener('click', () => navigate({ view: 'chat', pid: s.pid }));
-    return c;
+    return r;
   }
 
   // Session tree row (pass-home): title, state, context %, age and a one-line
   // preview (the cached session status when present, else the last reply).
-  // The cwd/project stays inside the session.
-  function sessionRow(s) {
+  // The cwd/project stays inside the session; showProj adds the project chip
+  // when duplicate titles in a group need disambiguation.
+  function sessionRow(s, showProj) {
     const r = el('div', 'srow');
     r.setAttribute('role', 'button');
     const working = s.state === 'working';
@@ -455,8 +503,8 @@
     let stateIco = '';
     if (working) stateIco = '<span class="dot"></span>';
     else if (perm || isUnread(s)) stateIco = '<span class="st-flag" aria-label="needs you">' + svgIcon('flag') + '</span>';
-    r.innerHTML = stateIco + '<div class="body"><div class="t">' + esc(sessionName(s)) + '</div>' +
-      (preview ? '<div class="p">' + rowPreview(preview) + '</div>' : '') + '</div>' +
+    r.innerHTML = stateIco + '<div class="body"><div class="t">' + esc(sessionName(s)) + (showProj ? projectChip(s) : '') + '</div>' +
+      (preview ? '<div class="p">' + previewText(preview) + '</div>' : '') + '</div>' +
       '<span class="meta">' + (pct != null ? '<span class="ctx lv' + usLevel(pct) + '">' + Math.round(pct) + '%</span>' : '') +
       (s.lastActivity ? '<span class="tm">' + timeAgo(s.lastActivity * 1000) + '</span>' : '') + '</span>';
     r.appendChild(moreButton(s));
@@ -467,6 +515,7 @@
   function sessionActions(s) {
     menuRows(sessionName(s), [
       { ico: '›', label: 'Open', act: () => navigate({ view: 'chat', pid: s.pid }) },
+      s.state !== 'permission' && isUnread(s) && { ico: '✓', label: 'Mark read', act: () => { markViewed(s); renderDash(); } },
       { ico: '▤', label: 'Browse files', sub: shortPath(s.cwd), act: () => openFiles(s.cwd) },
       { ico: '+', label: 'New agent here', sub: shortPath(s.cwd), act: () => openNewAgent(s.cwd) },
       s.bufferName && { ico: '✕', label: 'Close session', sub: s.bufferName, danger: true, act: () => killSession(s) },
@@ -1058,18 +1107,23 @@
   // no Emacs buffer name.
   function sendText(text, mode) {
     text = text.trim();
+    if (attach.paths.length) {
+      const paths = attach.paths.join('\n');
+      text = text ? text + '\n\n' + paths : paths;
+    }
     if (!text) return false;
     if (chat.quote) {
       const q = chat.quote.split('\n').map(l => '> ' + l).join('\n');
       text = q + '\n\n' + text;
       clearQuote();
     }
-    if (chat.bufferName) { submitViaEmacs(text, mode === 'queue' ? 'queue' : 'steer'); return true; }
+    if (chat.bufferName) { clearAttach(); submitViaEmacs(text, mode === 'queue' ? 'queue' : 'steer'); return true; }
     if (!chat.sessionId || !wsOpen()) { toast('Not connected yet', true); return false; }
     closeUser();
     const item = addItem({ kind: 'user', text, status: chat.busy ? 'queued' : 'sending' });
     if (chat.busy) { chat.queue.push(item); toast('Queued until the agent finishes'); }
     else doSend(item);
+    clearAttach();
     atBottom = true;
     flushRender();
     scrollToBottom();
@@ -1673,6 +1727,101 @@
     belt.hidden = true;
   }
 
+  // === pass2-home: attach images ===
+  // Images from the phone land under ~/Dropbox/agent-markup/uploads/ via
+  // POST /api/upload, show as thumbnails above the composer, and append as
+  // ~/… paths to the message on send. The gear sheet reuses the upload for
+  // "just put these on the vps" and shows the saved paths with a copy button.
+  const attach = { paths: [], input: null };
+  function attachInput() {
+    if (attach.input) return attach.input;
+    const inp = document.createElement('input');
+    inp.type = 'file';
+    inp.accept = 'image/*';
+    inp.multiple = true;
+    inp.style.display = 'none';
+    document.body.appendChild(inp);
+    attach.input = inp;
+    return inp;
+  }
+  function pickFiles() {
+    return new Promise(resolve => {
+      const inp = attachInput();
+      inp.onchange = () => { const files = [...inp.files]; inp.value = ''; resolve(files); };
+      inp.click();
+    });
+  }
+  async function uploadFiles(files) {
+    const fd = new FormData();
+    for (const f of files) fd.append('file', f, f.name);
+    const r = await fetch('api/upload', { method: 'POST', body: fd });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || ('HTTP ' + r.status));
+    return j.paths || [];
+  }
+  function renderAttach() {
+    const strip = $('attach-strip');
+    strip.textContent = '';
+    for (const p of attach.paths) {
+      const d = el('div', 'att');
+      const img = document.createElement('img');
+      img.src = 'api/file?path=' + encodeURIComponent(p);
+      img.alt = '';
+      d.appendChild(img);
+      const x = el('button', 'icon-btn small att-x', svgIcon('x'));
+      x.type = 'button';
+      x.setAttribute('aria-label', 'Remove ' + p);
+      x.addEventListener('click', () => { attach.paths = attach.paths.filter(q => q !== p); renderAttach(); });
+      d.appendChild(x);
+      strip.appendChild(d);
+    }
+    strip.hidden = !attach.paths.length;
+    measureComposer();
+  }
+  function clearAttach() { if (attach.paths.length) { attach.paths = []; renderAttach(); } }
+  function attachImages() {
+    pickFiles().then(files => {
+      if (!files.length) return;
+      return uploadFiles(files).then(paths => {
+        attach.paths.push(...paths);
+        renderAttach();
+        toast(paths.length + ' image' + (paths.length === 1 ? '' : 's') + ' uploaded');
+      });
+    }).catch(e => toast('Upload failed: ' + e.message, true));
+  }
+  function showSavedPaths(paths) {
+    const box = $('ap-upload-paths');
+    box.textContent = '';
+    for (const p of paths) {
+      const row = el('div', 'up-path');
+      row.innerHTML = '<code>' + esc(p) + '</code>';
+      const copy = el('button', 'icon-btn small', svgIcon('copy'));
+      copy.type = 'button';
+      copy.setAttribute('aria-label', 'Copy path');
+      copy.addEventListener('click', () => {
+        navigator.clipboard.writeText(p).then(() => toast('Copied ' + p)).catch(() => toast(p));
+      });
+      row.appendChild(copy);
+      box.appendChild(row);
+    }
+  }
+  function uploadImagesRow() {
+    pickFiles().then(files => {
+      if (!files.length) return;
+      return uploadFiles(files).then(paths => {
+        showSavedPaths(paths);
+        toast(paths.length + ' image' + (paths.length === 1 ? '' : 's') + ' uploaded');
+      });
+    }).catch(e => toast('Upload failed: ' + e.message, true));
+  }
+  function padAttachButton() {
+    const b = el('button', 'chip attach'); b.type = 'button'; b.textContent = 'Attach image';
+    b.id = 'pad-attach';
+    b.addEventListener('click', () => attachImages());
+    return b;
+  }
+  // === /pass2-home: attach images ===
+
   const QUICK = ['Yes', 'No', 'Continue', 'Go ahead', 'Explain more', 'Summarize so far', 'Commit it'];
   function renderPad() {
     const pad = $('pad');
@@ -1681,6 +1830,7 @@
     stop.type = 'button';
     stop.addEventListener('click', cancelTurn);
     pad.appendChild(stop);
+    pad.appendChild(padAttachButton());
     for (const q of QUICK) {
       const c = el('button', 'chip'); c.type = 'button'; c.textContent = q;
       c.addEventListener('click', () => sendText(q));
@@ -2061,15 +2211,17 @@
 
   function openNewAgent(cwd) {
     const cwds = [...new Set([...sessions.map(s => s.cwd).filter(Boolean), ...JSON.parse(localStorage.getItem('acp-recent-cwds') || '[]')])].slice(0, 8);
-    $('new-cwd').value = cwd ? shortPath(cwd) : (cwds[0] ? shortPath(cwds[0]) : '~');
-    $('new-cwd-list').innerHTML = cwds.map(c => '<option value="' + esc(shortPath(c)) + '">').join('');
+    $('new-cwd').value = cwd ? openedPath(cwd) : (cwds[0] ? openedPath(cwds[0]) : '~');
+    $('new-cwd-list').innerHTML = cwds.map(c => '<option value="' + esc(openedPath(c)) + '">').join('');
     const chips = $('new-cwd-chips');
     chips.textContent = '';
-    for (const c of ['~', ...cwds.map(shortPath)].filter((v, i, a) => a.indexOf(v) === i)) {
-      const b = el('button', 'chip'); b.type = 'button'; b.textContent = c;
+    for (const c of ['~', ...cwds.map(openedPath)].filter((v, i, a) => a.indexOf(v) === i)) {
+      const b = el('button', 'chip'); b.type = 'button'; b.innerHTML = boldLastSegment(c);
       b.addEventListener('click', () => { $('new-cwd').value = c; });
       chips.appendChild(b);
     }
+    // Harness pick: the server can only start Hermes today (handleSpawn).
+    $('new-harness').querySelectorAll('button').forEach(x => x.classList.toggle('on', x.dataset.v === 'hermes'));
     setTimeout(() => openSheet('sheet-new'), 30);
   }
   $('dock-new').addEventListener('click', () => openNewAgent());
@@ -3633,6 +3785,7 @@
   // Mark up (markup.js): the gear sheet row, and the optional floating pen.
   function startMarkup() { if (window.AcpMarkup) setTimeout(() => AcpMarkup.start(), 0); }
   $('ap-markup').addEventListener('click', () => { closeSheetNow(); startMarkup(); });
+  $('ap-upload').addEventListener('click', () => uploadImagesRow());
   segPick('ap-pen', 'pen');
   apApply(apGet());
 
@@ -3645,7 +3798,7 @@
   const hh = {
     q: '', seq: 0, loading: false,
     hermes: [], omp: [], hermesMore: false, ompMore: false, ompTotal: 0,
-    hermesError: '', cur: null, resumeSeq: 0,
+    hermesError: '', cur: null, resumeSeq: 0, liveKey: '',
   };
   const HH_PAGE = 30;
 
@@ -3819,7 +3972,7 @@
     if (it.match) line = hhMatchHTML(it.match);
     else {
       const text = it.summary || it.lastAgent || (it.lastUser ? 'You: ' + it.lastUser : shortPath(it.cwd));
-      line = rowPreview(text);
+      line = previewText(text);
       if (it.summary) cls = ' hh-sum';
     }
     r.innerHTML = '<span class="dot"></span>' +
@@ -3834,19 +3987,22 @@
   function hhRender() {
     const list = $('hh-list');
     list.textContent = '';
-    const nH = hh.hermes.length + (hh.hermesMore ? '+' : '');
-    $('hh-count').textContent = hh.q ? (hh.hermes.length + hh.ompTotal) + (hh.hermesMore ? '+' : '') + ' found' : '';
+    // Live sessions are already in Live / Needs you; keep them out of History.
+    const hermes = hh.hermes.filter(it => !hhIsLive(it));
+    const omp = hh.omp.filter(it => !hhIsLive(it));
+    const nH = hermes.length + (hh.hermesMore ? '+' : '');
+    $('hh-count').textContent = hh.q ? (hermes.length + omp.length) + (hh.hermesMore ? '+' : '') + ' found' : '';
     for (const b of $('hh-views').querySelectorAll('button')) b.classList.toggle('on', b.dataset.hhv === hh.view);
     $('hh-oneshot').setAttribute('aria-pressed', hh.all ? 'true' : 'false');
     if (hh.hermesError) list.appendChild(el('div', 'hh-empty', esc(hh.hermesError)));
-    const all = hh.hermes.concat(hh.omp);
+    const all = hermes.concat(omp);
     if (hh.view === 'project') {
       if (all.length) hhProjectGroups(list, all);
     } else if (hh.view === 'day') {
       if (all.length) hhFlatByDay(list, all);
     } else {
-      if (hh.hermes.length) hhAgentGroup(list, 'Hermes', hh.hermes, nH + ' sessions');
-      if (hh.omp.length) hhAgentGroup(list, 'omp · p14s', hh.omp, hh.ompTotal + ' sessions · read-only');
+      if (hermes.length) hhAgentGroup(list, 'Hermes', hermes, nH + ' sessions');
+      if (omp.length) hhAgentGroup(list, 'omp · p14s', omp, hh.ompTotal + ' sessions · read-only');
     }
     if (!all.length && !hh.loading) {
       list.appendChild(el('div', 'hh-empty', hh.q ? 'Nothing matches “' + esc(hh.q) + '”.'
@@ -3854,15 +4010,17 @@
     }
   }
 
-  // Live dots follow api/sessions without refetching history.
+  // History hides live sessions, so a live↔dead transition must re-render the
+  // list (the dashboard polls api/sessions every few seconds). Re-render only
+  // when membership changed, to avoid resetting the user's scroll otherwise.
   function hhMarkLive() {
     const list = $('hh-list');
     if (!list) return;
-    const byId = new Map(hh.hermes.map(it => [it.id, it]));
-    for (const r of list.querySelectorAll('.hrow')) {
-      const it = byId.get(r.dataset.id);
-      if (it) r.classList.toggle('is-live', hhIsLive(it));
-    }
+    const key = hh.hermes.filter(hhIsLive).map(it => it.id).sort().join(',') + '|' +
+      hh.omp.filter(hhIsLive).map(it => it.id).sort().join(',');
+    if (key === hh.liveKey) return;
+    hh.liveKey = key;
+    hhRender();
   }
 
   // Infinite scroll: load the next page when the footer nears the viewport.
