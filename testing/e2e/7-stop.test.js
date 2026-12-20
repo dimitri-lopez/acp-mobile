@@ -32,10 +32,9 @@ const c = require('./common');
     console.log('stop sheet', JSON.stringify(res));
 
     check(res.open, 'stop sheet is open');
-    check(res.rows.length === 3, 'three step rows shown (got ' + res.rows.length + ')');
-    check(res.rows[0] && res.rows[0].label === 'Turn stopped' && res.rows[0].status === 'skip', 'step 1 not needed (no turn)');
-    check(res.rows[1] && res.rows[1].label === 'Emacs answered' && res.rows[1].status === 'done', 'step 2 done (daemon answered)');
-    check(res.rows[2] && res.rows[2].label === 'Emacs unstuck (SIGUSR2)' && res.rows[2].status === 'skip', 'step 3 not needed');
+    // Steps that did not need to run are not shown: only "Emacs answered".
+    check(res.rows.length === 1, 'one step row shown (got ' + res.rows.length + ')');
+    check(res.rows[0] && res.rows[0].label === 'Emacs answered' && res.rows[0].status === 'done', 'step 2 done (daemon answered)');
     check(!res.restart, 'no restart offered when the daemon answered');
 
     await c.shot(page, '7-stop.png');

@@ -789,6 +789,8 @@
     if (mk.on || !e.isPrimary) return;
     const bar = e.target.closest && e.target.closest('.view > header.bar');
     if (!bar) return;
+    // Header buttons with their own long-press (⋯ → Stop sheet) keep it.
+    if (e.target.closest('[data-longpress]')) return;
     const x = e.clientX, y = e.clientY;
     lp = { x, y, t: setTimeout(() => {
       lp = null;

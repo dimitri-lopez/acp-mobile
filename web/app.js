@@ -3506,7 +3506,8 @@
   const orgAct = { pos: 0 };
   function isOrgStructLine(text) {
     if (/^\*+[ \t]/.test(text)) return true; // heading
-    return /^[ \t]+(?:[-+]|\d+[.)]|[a-zA-Z][.)])[ \t]/.test(text); // plain-list item
+    // plain-list item; "*" bullets need indentation (column 0 is a heading)
+    return /^(?:[ \t]*(?:[-+]|\d+[.)]|[a-zA-Z][.)])|[ \t]+\*)[ \t]/.test(text);
   }
   function openOrgActions(lineFrom) {
     if (!edit.cm || !edit.real) return;
@@ -3554,9 +3555,10 @@
         const pos = v.posAtCoords({ x: x0, y: y0 });
         if (pos == null) return;
         const line = v.state.doc.lineAt(pos);
-        // Reading mode only: an editing-mode long press selects text instead.
-        if (!(edit.reading || edit.readOnly)) return;
-        if (isOrgStructLine(line.text)) { if (navigator.vibrate) navigator.vibrate(10); openOrgActions(line.from); }
+        // In edit mode only while nothing is selected, so a press that
+        // selects text keeps doing that.
+        if (!(edit.reading || edit.readOnly) && !v.state.selection.main.empty) return;
+        if (isOrgStructLine(line.text)) { if (navigator.vibrate) navigator.vibrate(10); lpSwallowUntil = Date.now() + 800; openOrgActions(line.from); }
       }, 480);
     });
     dom.addEventListener('pointermove', e => { if (Math.abs(e.clientX - x0) + Math.abs(e.clientY - y0) > 12) clearTimeout(lp); });
@@ -5161,12 +5163,18 @@
 
   // Bind a long-press (480 ms, no movement): haptic tick then onFire. The
   // click that follows is suppressed via lpConsumed(el).
+  // The click that ends a long-press lands on whatever the press opened
+  // (a sheet's backdrop would close it at once): swallow it.
+  let lpSwallowUntil = 0;
+  window.addEventListener('click', e => {
+    if (Date.now() < lpSwallowUntil) { lpSwallowUntil = 0; e.stopPropagation(); e.preventDefault(); }
+  }, true);
   function lpBind(el, onFire) {
     let lp = null, x0 = 0, y0 = 0;
     el.addEventListener('pointerdown', e => {
       el._lpFired = false; x0 = e.clientX; y0 = e.clientY;
       clearTimeout(lp);
-      lp = setTimeout(() => { el._lpFired = true; if (navigator.vibrate) navigator.vibrate(10); onFire(); }, 480);
+      lp = setTimeout(() => { el._lpFired = true; lpSwallowUntil = Date.now() + 800; if (navigator.vibrate) navigator.vibrate(10); onFire(); }, 480);
     });
     el.addEventListener('pointermove', e => { if (Math.abs(e.clientX - x0) + Math.abs(e.clientY - y0) > 10) clearTimeout(lp); });
     for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) el.addEventListener(ev, () => clearTimeout(lp));
@@ -5183,6 +5191,7 @@
     const list = $('stop-list');
     list.textContent = '';
     for (const s of steps || []) {
+      if (s.status === 'notneeded') continue; // show only what ran
       const d = el('div', 'stop-row');
       d.innerHTML = '<i class="stop-dot ' + (STOP_DOT[s.status] || 'skip') + '"></i>' +
         '<span class="lbl">' + esc(s.label || '') + (s.note ? '<small>' + esc(s.note) + '</small>' : '') + '</span>';
