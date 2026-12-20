@@ -93,14 +93,12 @@ func joinEmacsSessions(rows []sessionInfo, bufs []emacsSession) []sessionInfo {
 		if r.SessionTitle == "" && strings.HasPrefix(b.Buffer, "*agent:") {
 			r.SessionTitle = bufferTitle(b.Buffer)
 		}
-		// Emacs knows whether a turn is running; the replay only guesses.
-		// A pending permission (from the replay) still wins.
-		if r.State != "permission" {
-			if b.Busy {
-				r.State = "working"
-			} else {
-				r.State = "idle"
-			}
+		// A turn sent through the Emacs buffer shows as busy there at once.
+		// Turns sent by another multiplex client do not, so not-busy in
+		// Emacs does not mean idle: the replay's state stands. A pending
+		// permission (from the replay) wins.
+		if b.Busy && r.State != "permission" {
+			r.State = "working"
 		}
 		out = append(out, r)
 	}

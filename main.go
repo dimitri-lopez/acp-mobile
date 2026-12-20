@@ -584,6 +584,16 @@ func probeAll(ctx context.Context) []sessionInfo {
 
 // probeSockets probes the given sockets in parallel; sockets that do not
 // answer before ctx ends are reported with pid and mtime only.
+var (
+	probeMu       sync.Mutex
+	probeInflight = map[int]bool{}        // pid -> a probe is running
+	probeLate     = map[int]sessionInfo{} // pid -> result of a probe that outran its ctx
+	probeLast     = map[int]time.Time{}   // pid -> when its last probe finished
+	probeSlow     = map[int]bool{}        // pid -> its last probe took over a second
+)
+
+const probeSlowEvery = time.Minute
+
 func probeSockets(ctx context.Context, socks []socketEntry) []sessionInfo {
 	type result struct {
 		info sessionInfo
@@ -593,33 +603,61 @@ func probeSockets(ctx context.Context, socks []socketEntry) []sessionInfo {
 	var wg sync.WaitGroup
 	results := make([]result, len(socks))
 
+	finish := func(info sessionInfo, sock socketEntry) sessionInfo {
+		info.LastActivity = sock.mtime
+		// A turn driven from another client (Emacs) leaves no turn
+		// end in the replay; silent this long, it is not working.
+		if info.State == "working" && info.LastActivity > 0 && time.Now().Unix()-info.LastActivity > staleWorkingSecs {
+			info.State = "idle"
+		}
+		return info
+	}
 	for i, s := range socks {
 		idx := i
 		sock := s
+		// One probe per socket at a time: a huge replay can take longer than
+		// ctx, and starting another on every refresh piled up decoders.
+		probeMu.Lock()
+		if late, ok := probeLate[sock.pid]; ok {
+			delete(probeLate, sock.pid)
+			probeMu.Unlock()
+			results[idx] = result{info: late, ok: true}
+			continue
+		}
+		// A slow replay (seconds to decode) is re-read at most once a
+		// minute; Emacs supplies its live state in between (emacssessions.go).
+		if probeInflight[sock.pid] || time.Since(probeLast[sock.pid]) < probeSlowEvery && probeSlow[sock.pid] {
+			probeMu.Unlock()
+			continue
+		}
+		probeInflight[sock.pid] = true
+		probeMu.Unlock()
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			done := make(chan struct{})
-			var info sessionInfo
+			done := make(chan sessionInfo, 1)
 			go func() {
-				info = probeSocket(sock.path, sock.pid)
-				close(done)
+				t0 := time.Now()
+				info := finish(probeSocket(sock.path, sock.pid), sock)
+				probeMu.Lock()
+				delete(probeInflight, sock.pid)
+				probeLast[sock.pid] = time.Now()
+				probeSlow[sock.pid] = time.Since(t0) > time.Second
+				probeMu.Unlock()
+				done <- info
 			}()
 			select {
-			case <-done:
-				info.LastActivity = sock.mtime
-				// A turn driven from another client (Emacs) leaves no turn
-				// end in the replay; silent this long, it is not working.
-				if info.State == "working" && info.LastActivity > 0 && time.Now().Unix()-info.LastActivity > staleWorkingSecs {
-					info.State = "idle"
-				}
+			case info := <-done:
 				results[idx] = result{info: info, ok: true}
 			case <-ctx.Done():
-				// Timed out — return partial info
-				results[idx] = result{
-					info: sessionInfo{Pid: sock.pid, LastActivity: sock.mtime},
-					ok:   true,
-				}
+				// Timed out: keep the cached row (ok=false) and let the probe
+				// finish in the background; its result lands next refresh.
+				go func() {
+					info := <-done
+					probeMu.Lock()
+					probeLate[sock.pid] = info
+					probeMu.Unlock()
+				}()
 			}
 		}()
 	}

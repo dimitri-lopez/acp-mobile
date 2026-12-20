@@ -24,8 +24,8 @@ func TestJoinEmacsSessions(t *testing.T) {
 	if got[3].SessionTitle != "Big" {
 		t.Errorf("title %q", got[3].SessionTitle)
 	}
-	if got[0].State != "idle" {
-		t.Errorf("state %q", got[0].State)
+	if got[0].State != "" {
+		t.Errorf("state %q: not-busy in Emacs must not force idle", got[0].State)
 	}
 	busy := joinEmacsSessions([]sessionInfo{{Pid: 9, State: "idle"}, {Pid: 8, State: "permission"}},
 		[]emacsSession{{Pid: 9, Busy: true}, {Pid: 8, Busy: true}})
