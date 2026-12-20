@@ -301,6 +301,7 @@ Markups collected until he says go; nothing built yet.
 - Now: every "Approve edit" request stays in the thread as a big card with the full path (clipped off the right edge) and the whole diff, even after it was answered elsewhere (Emacs or an auto-approve rule) and he never saw it.
 - Default: only an open request he can answer shows as a card. Once answered, it becomes part of the folded step line ("✓ 4 steps · 1 approved"), and its diff is visible only when that line is expanded. Cards show the file name, not the full path, and wrap instead of overflowing.
 - To check at build time: why these reach the phone at all if Emacs answers them, and whether Hermes's approval mode for scratch files should skip asking.
+- Repeat, omp session: markup [[file:~/Dropbox/agent-markup/2026-12-20-031503.org][2026-12-20 03:15]], pin 1: "huge blocks crowding the agent shell buffer rendering". Command permissions (omp terminal calls) show the same command three times: as the title, as a =$ …= line, and again in a content block, ~500 px each, all "answered elsewhere". Same fix: answered → folded into the step line; open cards show the command once (mono, 3 lines max, tap to expand).
 
 ** Home
 From markup [[file:~/Dropbox/agent-markup/2026-12-20-023610.org][2026-12-20 02:36]] (4 pins).
