@@ -31,6 +31,15 @@ export ACP_MOBILE_OMP_DIRS="$TMP/omp-none"
 export ACP_MOBILE_PROJECTS_MD="$TMP/projects.md"
 export ACP_MOBILE_USAGE=0
 
+# Throwaway Emacs daemon for the escape-hatch stop sheet (T45). A private
+# $TMP (0700) is required: Emacs refuses a world-writable socket dir. The
+# app reaches it through EMACS_SOCKET_NAME; the restart command is a no-op
+# so a test can never restart a real daemon.
+EMACS_SOCKET="$TMP/emacs.sock"
+emacs -Q --daemon="$EMACS_SOCKET" --eval '(progn (require (quote org)) (load "/home/dimitril/.config/doom/lisp/phone-window.el" nil t))' >"$TMP/emacs.log" 2>&1
+export EMACS_SOCKET_NAME="$EMACS_SOCKET"
+export ACP_MOBILE_RESTART_EMACS_CMD=true
+
 BIN="$TMP/acp-mobile-bin"
 FAKEMUX="$TMP/fakemux"
 EMPTYDB="$TMP/emptydb"
@@ -38,6 +47,7 @@ PIDS=()
 
 cleanup() {
   for p in "${PIDS[@]}"; do kill "$p" 2>/dev/null || true; done
+  if [ -n "${EMACS_SOCKET_NAME:-}" ]; then emacsclient -s "$EMACS_SOCKET_NAME" -e '(kill-emacs)' 2>/dev/null || true; fi
   sleep 0.2
   rm -rf "$TMP"
 }

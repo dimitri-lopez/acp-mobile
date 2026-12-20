@@ -160,6 +160,7 @@
   // ---------------------------------------------------------------- sheets
 
   let openSheetId = null;
+  let confirmResolve = null; // pending confirmSheet resolution
   function openSheet(id) {
     if (openSheetId === id) return;
     if (openSheetId) hideSheet(); else history.pushState(Object.assign({}, history.state, { sheet: id }), '');
@@ -174,6 +175,9 @@
     const ae = document.activeElement;
     if (ae && $(openSheetId).contains(ae)) ae.blur();
     openSheetId = null;
+    // A pending confirm resolves false on any dismiss path that is not its
+    // action button (backdrop, grip, Cancel, Android back).
+    if (confirmResolve) { const r = confirmResolve; confirmResolve = null; r(false); }
   }
   function closeSheet() {
     if (!openSheetId) return;
@@ -187,6 +191,28 @@
   $('backdrop').addEventListener('click', closeSheet);
   document.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', closeSheet));
   document.querySelectorAll('.sheet .grip').forEach(g => g.addEventListener('click', closeSheet));
+
+  // In-app confirm sheet (theme tokens, blocky) replacing the browser
+  // confirm(). Resolves true on the action button, false on any dismissal.
+  function confirmSheet(opts) {
+    if (confirmResolve) { const r = confirmResolve; confirmResolve = null; r(false); }
+    $('confirm-title').textContent = opts.title || 'Confirm';
+    $('confirm-body').textContent = opts.body || '';
+    const act = $('confirm-action');
+    act.textContent = opts.action || 'Confirm';
+    act.className = 'btn ' + (opts.danger ? 'danger' : 'primary');
+    return new Promise(resolve => {
+      confirmResolve = resolve;
+      openSheet('sheet-confirm');
+    });
+  }
+  function answerConfirm(v) {
+    if (!confirmResolve) return;
+    const r = confirmResolve; confirmResolve = null;
+    closeSheetNow();
+    r(v);
+  }
+  $('confirm-action').addEventListener('click', () => answerConfirm(true));
 
   // -------------------------------------------------------------- sessions
 
@@ -547,7 +573,7 @@
   }
 
   async function killSession(s) {
-    if (!confirm('Close "' + sessionName(s) + '"? This kills the agent.')) return;
+    if (!(await confirmSheet({ title: 'Close ' + sessionName(s) + '?', body: 'Stops the agent; the session stays in History.', action: 'Close', danger: true }))) return;
     try {
       // By session id: shells are renamed after their first turn and several
       // can share the original buffer name the socket reports.
@@ -1296,7 +1322,6 @@
   function setBusy(v) {
     chat.busy = v;
     $('chat-progress').classList.toggle('on', v);
-    $('stop-btn').hidden = !v;
     if (!chat.replaying) setConn(wsOpen() ? (v ? 'busy' : 'ok') : 'err');
     renderTyping();
   }
@@ -2020,7 +2045,6 @@
       autosize(); updateComposer();
     }
   }
-  $('stop-btn').addEventListener('click', cancelTurn);
 
   // ----- quoting
 
@@ -2332,6 +2356,7 @@
     rows.push({ ico: 'inbox', label: 'Quick capture', act: openCapture });
     rows.push({ ico: 'markup', label: 'Mark up', sub: 'pin and draw on this screen, send it to an agent', act: startMarkup });
     if (s.sessionId || s.bufferName) rows.push({ ico: '✕', label: 'Close session', danger: true, act: () => killSession(s) });
+    if (chat.busy) rows.push({ ico: 'ring', label: 'Stop', sub: 'cancel the turn and unstuck Emacs', danger: true, act: () => stopSheet(true) });
     rows.push({ more: [
       { ico: 'refresh', label: 'Reconnect', act: () => { const pid = chat.pid; disconnectChat(); openChat(pid); } },
     ] });
@@ -2340,7 +2365,7 @@
   function pickFrom(title, options, onPick) {
     setTimeout(() => menuRows(title, options.map(o => ({ ico: o.on ? '●' : '', label: o.label, act: () => onPick(o.value) }))), 50);
   }
-  $('chat-menu').addEventListener('click', chatMenu);
+  $('chat-menu').addEventListener('click', e => { if (lpConsumed($('chat-menu'))) return; chatMenu(); });
   $('chat-back').addEventListener('click', () => history.back());
 
   // ------------------------------------------------------------- capture
@@ -3169,7 +3194,7 @@
 
   async function loadEdit(path, anchor, st) {
     rdFlush();
-    if (edit.dirty && edit.path !== path && !confirm('Discard unsaved edits to ' + (edit.path || '').split('/').pop() + '?')) {
+    if (edit.dirty && edit.path !== path && !(await confirmSheet({ title: 'Discard unsaved edits?', body: 'Your edits to ' + (edit.path || '').split('/').pop() + ' will be lost.', action: 'Discard', danger: true }))) {
       history.replaceState({ view: 'edit', path: edit.path }, '');
       return;
     }
@@ -3329,11 +3354,12 @@
   });
 
   $('edit-save').addEventListener('click', saveEdit);
-  $('edit-back').addEventListener('click', () => {
-    if (edit.dirty && !confirm('Leave with unsaved edits? They stay as a draft on this phone.')) return;
+  $('edit-back').addEventListener('click', async () => {
+    if (edit.dirty && !(await confirmSheet({ title: 'Leave with unsaved edits?', body: 'They stay as a draft on this phone.', action: 'Leave' }))) return;
     history.back();
   });
   $('edit-more').addEventListener('click', () => {
+    if (lpConsumed($('edit-more'))) return;
     if (!edit.path) return;
     const allFolded = edit.cm && edit.cm.view && !!edit.cm.view.dom.querySelector('.cm-foldPlaceholder');
     menuRows((edit.title || edit.name || 'Document'), [
@@ -3347,7 +3373,7 @@
       { ico: '⧉', label: 'Copy path', sub: shortPath(edit.path || edit.real), act: () => navigator.clipboard.writeText(shortPath(edit.path || edit.real)).then(() => toast('Copied'), () => toast('Copy failed', true)) },
       { more: [
         { ico: 'export', label: 'Rendered export', sub: 'Emacs HTML export (slow, read-only)', act: () => navigate({ view: 'doc', path: edit.real || edit.path, export: true }) },
-        { ico: 'refresh', label: 'Reload from disk', act: () => { if (edit.dirty && !confirm('Drop unsaved edits?')) return; const p = edit.path; edit.dirty = false; edit.path = null; loadEdit(p); } },
+        { ico: 'refresh', label: 'Reload from disk', act: async () => { if (edit.dirty && !(await confirmSheet({ title: 'Drop unsaved edits?', body: 'The file is reloaded from disk.', action: 'Reload', danger: true }))) return; const p = edit.path; edit.dirty = false; edit.path = null; loadEdit(p); } },
       ] },
     ]);
   });
@@ -4829,8 +4855,99 @@
   schedulePoll();
   measureComposer();
 
+  // ------------------------------------------------------ escape hatch (m1-hatch)
+  // Long-press the header ⋯ stops the turn and unsticks Emacs (T45). The tap
+  // fallback is the ⋯ menu's "Stop" row while busy. On Home and in the org
+  // view the same sheet opens without step 1 (no turn to cancel).
+
+  // Bind a long-press (480 ms, no movement): haptic tick then onFire. The
+  // click that follows is suppressed via lpConsumed(el).
+  function lpBind(el, onFire) {
+    let lp = null, x0 = 0, y0 = 0;
+    el.addEventListener('pointerdown', e => {
+      el._lpFired = false; x0 = e.clientX; y0 = e.clientY;
+      clearTimeout(lp);
+      lp = setTimeout(() => { el._lpFired = true; if (navigator.vibrate) navigator.vibrate(10); onFire(); }, 480);
+    });
+    el.addEventListener('pointermove', e => { if (Math.abs(e.clientX - x0) + Math.abs(e.clientY - y0) > 10) clearTimeout(lp); });
+    for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) el.addEventListener(ev, () => clearTimeout(lp));
+    el.addEventListener('contextmenu', e => e.preventDefault());
+  }
+  function lpConsumed(el) {
+    const f = !!el._lpFired; el._lpFired = false; return f;
+  }
+
+  const STOP_DOT = { done: 'done', failed: 'failed', notneeded: 'skip' };
+  let stopState = null; // last steps + needsRestart, for the restart cancel path
+
+  function renderStopSteps(steps) {
+    const list = $('stop-list');
+    list.textContent = '';
+    for (const s of steps || []) {
+      const d = el('div', 'stop-row');
+      d.innerHTML = '<i class="stop-dot ' + (STOP_DOT[s.status] || 'skip') + '"></i>' +
+        '<span class="lbl">' + esc(s.label || '') + (s.note ? '<small>' + esc(s.note) + '</small>' : '') + '</span>';
+      list.appendChild(d);
+    }
+  }
+  function renderStopSheet() {
+    if (!stopState) return;
+    renderStopSteps(stopState.steps);
+    $('stop-restart').hidden = !stopState.needsRestart;
+  }
+
+  async function stopSheet(withCancel) {
+    openSheet('sheet-stop');
+    $('stop-restart').hidden = true;
+    stopState = null;
+    let cancelStatus = 'notneeded', cancelNote = '';
+    if (withCancel) {
+      if (chat.sessionId) {
+        try { cancelTurn(); cancelStatus = 'done'; }
+        catch (e) { cancelStatus = 'failed'; cancelNote = String(e && e.message || e); }
+      } else {
+        cancelNote = 'no open turn';
+      }
+    }
+    renderStopSteps([{ id: 'cancel', label: 'Turn stopped', status: cancelStatus, note: cancelNote }]);
+    const body = { cancelStatus };
+    if (cancelNote) body.cancelNote = cancelNote;
+    try {
+      const r = await api('api/quit', body);
+      stopState = { steps: r.steps || [], needsRestart: !!r.needsRestart };
+      renderStopSheet();
+    } catch (e) {
+      stopState = { steps: [
+        { id: 'quit', label: 'Emacs answered', status: 'failed', note: String(e && e.message || e) },
+        { id: 'usr2', label: 'Emacs unstuck (SIGUSR2)', status: 'failed', note: 'server unreachable' },
+      ], needsRestart: false };
+      renderStopSheet();
+      toast('Stop failed: ' + (e && e.message || 'unknown'), true);
+    }
+  }
+
+  $('stop-restart').addEventListener('click', async () => {
+    const ok = await confirmSheet({ title: 'Restart Emacs?', body: 'Stops the daemon and starts it again; chats and your place come back.', action: 'Restart', danger: true });
+    if (!ok) { if (stopState) { openSheet('sheet-stop'); renderStopSheet(); } return; }
+    try {
+      await api('api/restart-emacs');
+      toast('Emacs restarting');
+      closeSheetNow();
+    } catch (e) { toast('Restart failed: ' + e.message, true); }
+  });
+
+  lpBind($('chat-menu'), () => stopSheet(true));
+  lpBind($('edit-more'), () => stopSheet(false));
+  lpBind($('dash-menu'), () => stopSheet(false));
+  $('dash-menu').addEventListener('click', e => {
+    if (lpConsumed($('dash-menu'))) return;
+    menuRows('Home', [
+      { label: 'Appearance', act: () => { apRender(); openSheet('sheet-appearance'); } },
+    ]);
+  });
+
   // Exposed for tests and debugging.
   window.AcpApp = { chat, handle, finishReplay, sessions: () => sessions, refreshSessions, openDoc, openCapture, openWaiting, navigate, setQuote, openEdit, edit,
     // Mark up (markup.js) reaches the app through these.
-    api, toast, esc, openSheet, closeSheet, closeSheetNow, sessionName, sessionMeta, timeAgo, state, apGet };
+    api, toast, esc, openSheet, closeSheet, closeSheetNow, sessionName, sessionMeta, timeAgo, state, apGet, stopSheet, confirmSheet };
 })();
