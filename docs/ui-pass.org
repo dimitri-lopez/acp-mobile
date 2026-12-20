@@ -339,6 +339,21 @@ From markup [[file:~/Dropbox/agent-markup/2026-12-20-023610.org][2026-12-20 02:3
 - Now: Reports, Read, Capture are equal width; New is narrower and its label sits lower.
 - Default: four equal columns, same height, icon and label aligned on one baseline; New keeps only its accent colour.
 
+** Org view
+From markup [[file:~/Dropbox/agent-markup/2026-12-20-025715.org][2026-12-20 02:57]] on =emacs-prior-art-2026-12-19/muse-ember.org=: "I think the colors and fontification of the headers could use a little work, I feel like we should have indentation in the header level we should have it such that single tap on a header folds double tap outs you in an editing mode and long is the embark".
+*** TODO Heading colours and type closer to his Doom faces
+- Now: h1 pink, h2 gold, both in the UI sans at large sizes; the ◇ is small and grey; headings and body use different families (sans headings, serif body).
+- Default: read his live =org-level-1…8= faces (foreground, weight, height) from the daemon once and copy them into theme tokens (=--h1…=), per theme; heading font = his heading font; ◇ in the heading's own colour. Show 2–3 small variants before building.
+*** TODO Indent headings by level
+- Now: every heading starts at the left edge; level is shown only by size and colour.
+- Default: indent each heading by ~10 px per level below 1 (the ◇ moves with it); body text stays at the left edge, as he asked for papers ("no indentation under headings", Paper reading batch). Ask: indent the body under its heading too? Default: no, headings only.
+*** TODO Heading gestures: tap folds, double tap edits, long-press opens actions
+- Now: tapping the ◇ folds; tapping the heading text puts the caret there (keyboard in edit mode).
+- Default: tap anywhere on the heading folds/unfolds; double tap enters edit mode with the caret on that heading; long-press opens an embark-style action sheet for the heading: promote/demote, move up/down, TODO state, refile, narrow, copy link, Ask agent (later these call the Emacs commands; reorder/promote is a parked idea, this item gives it a home).
+*** TODO BUG?: Broken verbatim with dashes
+- Seen in the same screenshot: "=–daemon= <name>=" shows raw equals signs and an en dash; the source is likely =--daemon=<name>= inside verbatim, and the pass 2 dash rendering turned =--= into – before verbatim was recognised.
+- Default: reproduce on this file; verbatim/code spans are found before dash replacement and never altered; if the org source itself is malformed (nested =), show it raw.
+
 ** Reports
 From markup [[file:~/Dropbox/agent-markup/2026-12-20-025544.org][2026-12-20 02:55]] (4 pins; pin 4 merged into the long-press item under Home).
 *** TODO Rename "Reports" to "Notes"
