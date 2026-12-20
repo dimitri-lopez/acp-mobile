@@ -50,3 +50,19 @@ All seven items DONE; nothing deferred.
 * Unsure
 - =ctxWindow= maps the legacy =opus= shorthand to a 1 M window (matches the observed 234k → 23%); older Opus sessions at 200k would read high, but the live =usage_update= size overwrites it after replay. Unknown model names still fall back to a bare token count rather than a wrong %.
 - The bell’s “question” signal is the last reply ending in “?” (the only per-session signal =/api/sessions= exposes); numbered-option questions whose final paragraph is the options, not the question, will not ring the bell.
+
+* Follow-up: scroll reset on wake and switch
+- DONE.
+- Report: “scroll and position in the chat sometimes get reset when sleeping my phone and turning it back on and also when changing sessions in the switcher”.
+- Reproduced with =p2-core-fu-repro.js= (sampling =#thread= =scrollTop= every 16 ms): wake (visibilitychange hidden → =AcpApp.chat.ws.close()= → visible) landed the thread at the bottom (=scrollTop= 0 → 14020, top item =iid 57= instead of =iid 54=); switch A→B→A landed it at the top (=scrollTop 0=, top item =iid 33= instead of =iid 54=).
+- Root cause found: =parkChat= and =saveSnap= read =thread.scrollTop= *after* moving the children into a fragment, so the browser had already clamped it to 0; the saved “position” was always 0. Wake did =resetChat= (wipe) → full replay → =scrollToBottom=, losing the spot; adopt/park restored only the clamped number.
+- Fix (=web/app.js=): =captureAnchor= / =restoreAnchor= — an anchor is “at bottom”, else the top visible message’s model id (=data-iid=, stable across re-renders) plus its pixel offset. Saved before any wipe/fragment move (=parkChat=, =saveSnap=, =adopt=, =persistChatSnap=, =scheduleReconnect=), restored in =unparkChat=, =showSnap=, =restoreChatSnap=, =adopt=’s finally, and =finishReplay= (=chat.pendingAnchor=), all as one instant =scrollTop= jump (no smooth). The pin stays armed only when the anchor is “at bottom”. =scheduleReconnect= captures the anchor before =resetChat= so a wake/reconnect re-renders and returns to the same spot. Removed the only =behavior:'smooth'= (Home status-line jump).
+- After =p2-core-fu-repro.js=: wake restores =scrollTop 7010= with top item =iid 54= offset =−1560= (identical to before); switch A→B→A restores the same =iid 54= / offset =−1560= instantly. Round-1 verification still passes (=YANKED NO=, all idle chats =busy:false=, chip =~23%=, no cold reopens).
+- The swipe pager reaches the same =navigate → openChat → unparkChat → restoreAnchor= path, so its position restoration is the same code. Observation (pre-existing, not fixed here): the swipe neighbour is =ordered()= by rank, and =markViewed= re-ranks on open, so swipe-left-then-right can land on a different session; unrelated to scroll.
+
+* Follow-up: idle-chat busy on “UI discussion”
+- DONE (investigated, not a live bug).
+- The round-1 =pomegranate-pad-idle.png= showed “Esc · stop” + the progress line on “UI discussion” (pid 1977682).
+- Its =/api/sessions= row now reads =state:"idle"=, =lastUser= “/steer Can you start up a hermes shell for the backlog…” and =lastAgent= “Nothing is left running here, so you can close this thread.” — i.e. the screenshot was taken during that steer, while the session was genuinely =working= (the “idle” label was captured at script start and went stale). Not a re-arm after =clearBusyIfIdle=.
+- Verified =p2-core-busytrace.js=: opening 1977682 today is =busy:false, rep:false, stop:false, progress:false= for the full 12 s trace (covers replay + prefetch adopt). =p2-core-fu-pad.js= (both themes): pad first chip “Yes”, no stop, no progress line; fresh screenshots =hermes-uidiscussion-pad.png=, =pomegranate-uidiscussion-pad.png=.
+- Hardening (defensive): =clearBusyIfIdle= and the =refreshSessions= idle-busy net now also =renderBelt()= / =renderPad()=, so a cleared busy can never leave a stale “Esc · stop” chip or belt behind.
