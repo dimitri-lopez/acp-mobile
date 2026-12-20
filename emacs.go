@@ -247,7 +247,9 @@ func spawnElisp(dir, harness string) string {
   (run-at-time 0 nil
     (lambda (dir ident)
       (condition-case err
-          (let ((default-directory (file-name-as-directory dir)))
+          (let ((default-directory (file-name-as-directory dir))
+                ;; Never the default 'prompt strategy: it asks in his frame.
+                (agent-shell-session-strategy 'new))
             ;; Doom loads agent-shell lazily: a fresh daemon lacks agent-shell-start.
             (require 'agent-shell)
             (require 'agent-shell-hermes nil t)

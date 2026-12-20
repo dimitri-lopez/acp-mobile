@@ -15,8 +15,10 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"net"
@@ -492,6 +494,67 @@ func markupPaths(dir string, when time.Time, ext string) (orgPath, imgPath strin
 	return "", "", fmt.Errorf("no free file name in %s", dir)
 }
 
+// sendMarkupViaEmacs sends the markup prompt through the session's
+// agent-shell buffer, like /api/submit (row 10: Emacs-forward). The
+// screenshot goes as an @-mention, which agent-shell turns into an image
+// block for agents that take images (a resource link otherwise). It queues
+// behind a running turn rather than steering it. errNoPhoneAPI means there
+// is no buffer for this pid (or Emacs is not answering): the caller falls
+// back to the socket.
+var sendMarkupViaEmacs = func(pid int, text, imgPath string) (string, error) {
+	var info *sessionInfo
+	for _, s := range cachedProbe() {
+		if s.Pid == pid {
+			s := s
+			info = &s
+		}
+	}
+	if bufs, ok := cachedEmacsSessions(); ok && info != nil {
+		joined := joinEmacsSessions([]sessionInfo{*info}, bufs)
+		if len(joined) == 1 {
+			info = &joined[0]
+		}
+	}
+	if info == nil || info.BufferName == "" || (info.SessionID != "" && !validAcpSessionID.MatchString(info.SessionID)) {
+		log.Printf("markup: no agent-shell buffer known for pid %d; using the socket", pid)
+		return "", errNoPhoneAPI
+	}
+	if imgPath != "" {
+		text += "\n\nScreenshot: " + agentShellMention(imgPath) + "\n"
+	}
+	dir, err := os.MkdirTemp("", "acp-mobile-markup-")
+	if err != nil {
+		return "", err
+	}
+	defer os.RemoveAll(dir)
+	f := filepath.Join(dir, "prompt.txt")
+	if err := os.WriteFile(f, []byte(text), 0o600); err != nil {
+		return "", err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	defer cancel()
+	out, err := runEmacs(ctx, submitElisp(info.SessionID, info.BufferName, f, "queue"))
+	res := strings.TrimSpace(string(out))
+	if err == nil {
+		switch res {
+		case "submitted", "queued", "steered":
+			log.Printf("markup: %s through agent-shell buffer %q", res, info.BufferName)
+			return sessionLabel(*info), nil
+		}
+	}
+	log.Printf("markup: agent-shell path unavailable for pid %d (%v %q); using the socket", pid, err, res)
+	return "", errNoPhoneAPI
+}
+
+// agentShellMention formats a path as an agent-shell @ mention (quoted when
+// it holds whitespace, as agent-shell--file-mention does).
+func agentShellMention(p string) string {
+	if strings.ContainsAny(p, " \t\n") {
+		return `@"` + p + `"`
+	}
+	return "@" + p
+}
+
 // sendMarkupPrompt sends prompt blocks to the live session behind pid as an
 // ACP session/prompt over its acp-multiplex socket. It returns once the agent
 // has visibly started (a session/update after the send) or a short grace
@@ -620,7 +683,11 @@ func handleMarkup(w http.ResponseWriter, r *http.Request) {
 		if img != nil {
 			blocks = append(blocks, map[string]interface{}{"type": "image", "mimeType": mime, "data": base64.StdEncoding.EncodeToString(img)})
 		}
-		name, err := sendMarkupPrompt(m.Pid, blocks)
+		name, err := sendMarkupViaEmacs(m.Pid, formatMarkupMarkdown(&m, orgPath, imgPath), imgPath)
+		if errors.Is(err, errNoPhoneAPI) {
+			// No agent-shell buffer for this session: straight to its socket.
+			name, err = sendMarkupPrompt(m.Pid, blocks)
+		}
 		if err != nil {
 			sendErr = err.Error()
 			log.Printf("markup: send to %d: %v", m.Pid, err)
