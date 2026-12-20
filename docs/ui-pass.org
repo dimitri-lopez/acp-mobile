@@ -159,6 +159,8 @@ Agent audit, not a markup: dev instance (:8093), headless Chromium at 384×783, 
 Scripts: =~/.hermes/cache/scratch/jsd/pass2-audit.js= (screens + timings), =pass2-probe.js= (bug repros).
 Each item: what is there now, why it grates, default fix. Bugs were reproduced before filing.
 
+Decisions (2026-12-19, his reply): "yes to everything else" = every default below and in the questions; Q4 parked chats: "as many open as agent shell buffers we have going" (no fixed =PARK_MAX=, park every live session); Q6 background art: "I like it as is" (item dropped).
+
 Timings (dev, headless; the phone adds network):
 | Path                                   | Now          | Note                                          |
 |----------------------------------------+--------------+-----------------------------------------------|
@@ -183,7 +185,7 @@ Timings (dev, headless; the phone adds network):
 *** TODO Speed: the session list costs 0.6 s on every call, and the 4th chat is cold
 - Now: =handleSessions= dials every multiplex socket and reads its full replay until idle, on every request; Home polls every 6 s and the boot status line waits on it. =PARK_MAX = 3=, so cycling through 4+ chats costs a full replay (0.7–0.9 s) each time.
 - Why: "fidget-fast" is the bar; 0.9 s counts as slow.
-- Default: a background refresher keeps the probe result in memory (refresh on socket mtime change), so the endpoint answers in a few ms; raise =PARK_MAX= to 6, still skipping histories over ~1500 messages.
+- Default: a background refresher keeps the probe result in memory (refresh on socket mtime change), so the endpoint answers in a few ms; park every live session (no fixed cap, his pick), still skipping prefetch for histories over ~1500 messages.
 *** TODO BUG: Pager dots and reading crumbs draw over text
 - Now: in chat, the pager dots sit at y = 58 px, exactly the top of the thread, with no background, so they land on the first line of text. In read mode, once the header auto-hides, the crumb row ("Introduction") floats over the paper with a transparent background.
 - Default: dots move into the header under the title (or get the bar's surface); the crumb row gets the bar's surface and a hairline when the header is hidden.
@@ -205,7 +207,7 @@ Timings (dev, headless; the phone adds network):
 *** TODO Dock: smaller, hides on scroll
 - Now: four ~56 px buttons with labels float over the list; content scrolls under them with no fade (Needs-you buttons and Live rows show through).
 - Default: 48 px icon-first dock with small labels that hides on scroll down and returns on scroll up, like the doc header.
-*** TODO Background art behind reading text
+*** CANCELLED Background art behind reading text (he likes it as is)
 - Now: the pomegranate illustration shows through paper and report text at "subtle" strength.
 - Default: art off (plain surface) in the org view and Read; keep it on Home and chat.
 
