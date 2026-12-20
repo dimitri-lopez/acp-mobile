@@ -1,0 +1,52 @@
+#+title: m1 emacs — T12, T44, T46
+#+filetags: :llm:
+
+Milestone 1 Emacs worker: every phone action a named Emacs command, open docs are the Emacs buffer at the phone's own point, org structure edits.
+Branch =m1-emacs=, throwaway daemon =m1-emacs=, unit =acp-m1-emacs= (port 8121), state =~/.acp-mobile-m1-emacs=.
+Screenshots: =~/.hermes/cache/scratch/m1-emacs-shots/=.
+
+* T12 Call allowlisted Emacs commands from the app
+** What shipped
+- Go: =commands.go= — =GET /api/commands= serves a background cache (60 s + on-demand), =POST /api/command= validates the name against the cache in Go before any emacsclient call, coerces args (strings via =elispString=, numbers as validated literals, long strings via a temp file), runs =dl/phone-call-to-file= with a 2 s context timeout.
+- JS: an M-x style Commands sheet (filter, rows grouped by group, inline string/number/choice/file arg prompt, value/error toast), opened from the Home gear sheet and the chat ⋯ menu.
+** Acceptance
+- [X] Adding =(dl/phone-allow 'foo :label "Foo")= shows =foo= after the next refresh with no app change. VERIFIED: allowed+defined =foo= in the throwaway daemon; =GET /api/commands= listed 8 commands including =foo=; no acp-mobile change. (Note: =dl/phone-commands-json= lists only =fboundp= commands, so =foo= must also be defined, not just allowlisted.)
+- [X] Unknown names rejected in Go before reaching Emacs; args through =elispString= or temp files. VERIFIED: =TestCommandsListAndCall= (unknown name → 400, zero emacsclient calls) and =TestCommandLongStringViaFile= (a >8 kB string reaches Emacs via =insert-file-contents=, never spliced into the form).
+- [X] Emacs errors show as a toast with the message; every call carries a context timeout. VERIFIED: errors pass through as ={error}=; =commandTimeout= is 2 s; screenshot =t12-commands-*.png=, =t12-args-*.png=.
+** Decisions
+- Home's only header menu is the gear sheet, so Commands is a row there (plus chat ⋯); long-press ⋯ stays free for T45's Stop.
+- Temp files that cross the server↔daemon boundary live under =stateDir()/tmp=, not =/tmp=: in this harness =/tmp= is not shared between the systemd server and the shell-spawned daemon.
+
+* T44 Docs read and write through the Emacs buffer
+** What shipped
+- Go: =doc.go= rewritten — =GET /api/doc= uses =dl/phone-visit= (unsaved edits + phone point), falling back to a read-only disk read when the daemon is down/slow; =POST /api/doc= applies =[[from,to,text]]= code-point edits via =dl/phone-edits= against the buffer tick, 409 with the current state on a stale tick.
+- =read.go=: =/api/read/position= for =paper.org= reads/writes the phone point; =migrateReadPositions= moves old =read-state.json= paper positions into the phone point once (=migrated= flag).
+- JS: editor restores caret/scroll from the visit =point= and sends the phone point on scroll stop/caret move (debounced); =acp-draft:PATH= localStorage drafts removed; a conflict re-applies the phone edit on top or keeps Emacs text with a one-tap draft.
+** Acceptance
+- [X] =GET /api/doc= uses =dl/phone-visit=; =POST /api/doc= uses =dl/phone-edits= with the tick. VERIFIED end-to-end: visit returns =tick=, edits save through the buffer, the file on disk reflects the edit.
+- [X] =emacs-modified= 409 and the disk sha256 check removed; a conflict is a stale tick, reload + re-apply. VERIFIED: =docSaveElisp= and =writeConflict= deleted; stale tick → 409 with current text (=TestDocThroughEmacs=); the 3-way re-apply merge is node-tested (disjoint edits merge, overlapping edits draft).
+- [X] Caret and scroll from Emacs; =acp-draft:PATH= removed. VERIFIED: =scrollToPoint= on open, =schedulePoint= on caret move; =draftKey= gone; =t44-editor-*.png=.
+- [X] =/api/read/position= for =paper.org= reads/writes the phone point; migration once. VERIFIED: paper POST/GET round-trip the phone point; seeded a legacy position, restart migrated it (=read: migrated 1/1=, =migrated:true=, phone point set to fraction×length).
+** Decisions
+- =docVisitTimeout= is 5 s, not the ~1 s guidance: a bare =-Q= daemon's first org open can exceed 1 s; production (Doom, org warm) is fast.
+- Position edits go through =dl/phone-edits= (change ranges), the cheap ~170 ms path, rather than full-text =dl/phone-edit=.
+- Non-paper positions stay in =read-state.json= (the ticket scopes only =paper.org= to the phone point); the Read list derives paper progress from an in-memory fraction cache fed by migration and live reads.
+
+* T46 Org structure editing on the phone
+** What shipped
+- JS: long-press a heading or list-item line (reading mode) opens a compact Up · Down · Promote · Demote sheet; each runs =dl/phone-org= at the line's code-point offset and the returned buffer state replaces the doc (whole-doc transaction only when changed, scroll kept, caret on the returned point).
+** Acceptance
+- [X] Buttons call =dl/phone-org= at the item position through the phone window; result within 300 ms. VERIFIED: long-press "Alpha" → sheet → Down → headings reordered; no >300 ms notice (move completed under the threshold). Screenshot =t46-actions.png=.
+- [X] Works on headings (subtree moves) and list items; undo in Emacs reverts. VERIFIED via the daemon: a heading subtree moves, a list item moves, and =(with-current-buffer … (undo))= reverts the buffer.
+- [X] The CodeMirror view keeps the caret on the moved item. VERIFIED: the returned =point= becomes the selection via =scrollToPoint=.
+** Decisions
+- The action sheet shows only in reading mode: an editing-mode long press keeps today's text selection (the "no selection active" hedge is subsumed by read-only, which has no selection).
+- =dl/phone-org= runs through the allowlisted =/api/command= path (2 s timeout), not a dedicated endpoint.
+
+* Unsure / follow-ups
+- Read-list progress for a paper first read before this change appears only after the phone opens it once (migration covers previously-read papers; never-opened papers are unread until read).
+- =dl/phone-org= error text is org's own ("Cannot move past superior level or buffer limit" when moving the top item up), not the ticket's "Cannot drag element backward" example; both surface as a toast.
+
+* Verification
+- =go test ./...= pass; =go vet ./...= pass.
+- e2e =testing/run-e2e.sh=: 6/6.
