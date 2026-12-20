@@ -134,6 +134,9 @@ From markup 2026-12-19 12:18 on parag2021-epifilter/card.org.
 ** TODO Annotation storage: org-remark-compatible notes file, so Emacs sees the same highlights
 
 * Parked ideas (not in this pass)
+** Common org editing on the phone: reorder, promote, demote
+His words (2026-12-19, workflow doc markup): "log that I need some common org editing so I can reorder things like this on mobile".
+- Default: long-press a list item or heading → move up / move down / promote / demote, mirroring =M-up=, =M-down=, =M-left=, =M-right=; once the phone is a window onto the daemon, these call the Emacs commands on the buffer.
 ** Never lose a typed prompt: drafts live in an Emacs buffer
 His words (2026-12-19): "Can we add a feature such that I won't lose any content in my typed up prompts? Can we persist them to an emacs buffer as I write them so if the app crashes in me or similar I don't lose my progress."
 - Default: the composer streams its draft (debounced, ~1 s) to the daemon, into the session's agent-shell input area or a per-session draft buffer, so the same draft shows in Emacs and survives app crashes and reloads; on open, the app reads the draft back.
