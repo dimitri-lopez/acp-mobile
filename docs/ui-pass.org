@@ -350,8 +350,13 @@ From markup [[file:~/Dropbox/agent-markup/2026-12-20-025715.org][2026-12-20 02:5
 *** TODO Heading gestures: tap folds, double tap edits, long-press opens actions
 - Now: tapping the ◇ folds; tapping the heading text puts the caret there (keyboard in edit mode).
 - Default: tap anywhere on the heading folds/unfolds; double tap enters edit mode with the caret on that heading; long-press opens an embark-style action sheet for the heading: promote/demote, move up/down, TODO state, refile, narrow, copy link, Ask agent (later these call the Emacs commands; reorder/promote is a parked idea, this item gives it a home).
+*** TODO Crumbs sit in the header, not a second row below it
+- Markup [[file:~/Dropbox/agent-markup/2026-12-20-025808.org][2026-12-20 02:58]], pin 1: "remove space between bread crumbs and the very very top".
+- Now: two stacked bars once you scroll: back · title · ⋯ (56 px), then a crumb row under it; the header is also see-through, so the heading text behind it shows through.
+- Default: once the big title has scrolled away, the crumbs replace the title in the header row itself (back · Already solved › Escape hatch… · ⋯), one bar, opaque surface; when the header auto-hides, the crumbs ride at the very top edge alone, no gap.
 *** TODO BUG?: Broken verbatim with dashes
 - Seen in the same screenshot: "=–daemon= <name>=" shows raw equals signs and an en dash; the source is likely =--daemon=<name>= inside verbatim, and the pass 2 dash rendering turned =--= into – before verbatim was recognised.
+- More in the 02:58 screenshot: "=server-socket-dir=/=server-dir=" also shows raw, so two verbatim spans touching a slash or a dash both break; likely the verbatim regex needs a non-word boundary that =/= and =–= are not counted as.
 - Default: reproduce on this file; verbatim/code spans are found before dash replacement and never altered; if the org source itself is malformed (nested =), show it raw.
 
 ** Reports
