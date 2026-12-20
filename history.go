@@ -1068,6 +1068,15 @@ func handleResume(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+	if _, err := phoneCall(ctx, "dl/phone-session-resume", req.ID, dir); err == nil {
+		notePendingResume(req.ID)
+		writeJSON(w, map[string]interface{}{"ok": true, "id": req.ID, "cwd": dir, "via": "emacs-command"})
+		return
+	} else if !errors.Is(err, errNoPhoneAPI) {
+		log.Printf("resume: %v", err)
+		writeJSONError(w, http.StatusBadGateway, err.Error())
+		return
+	}
 	out, err := runEmacs(ctx, resumeElisp(dir, req.ID))
 	if err != nil {
 		log.Printf("resume: %v: %s", err, out)

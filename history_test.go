@@ -346,10 +346,11 @@ func TestHandleResume(t *testing.T) {
 	}
 
 	rec = postJSON(handleResume, `{"id":"20261212_114318_8cfbed0b"}`)
-	if rec.Code != 200 || len(exprs) != 1 {
-		t.Fatalf("resume = %d %s", rec.Code, rec.Body)
+	// First the phone command layer (absent in this stub), then the fallback elisp.
+	if rec.Code != 200 || len(exprs) != 2 || !strings.Contains(exprs[0], `"dl/phone-session-resume"`) {
+		t.Fatalf("resume = %d %s %v", rec.Code, rec.Body, exprs)
 	}
-	e := exprs[0]
+	e := exprs[1]
 	home, _ := os.UserHomeDir()
 	for _, want := range []string{"run-at-time 0 nil", ":session-id id", "(agent-shell-session-strategy 'new)",
 		`"20261212_114318_8cfbed0b"`, elispString(home), "save-window-excursion", "condition-case",

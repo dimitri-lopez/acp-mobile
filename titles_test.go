@@ -14,6 +14,9 @@ func TestRenameValidation(t *testing.T) {
 		return nil, nil
 	}
 	defer func() { renameHermesSession = old }()
+	oldEmacs := runEmacs // no phone-window layer: exercise the fallback, never the live daemon
+	runEmacs = func(context.Context, string) ([]byte, error) { return []byte("no-phone-api"), nil }
+	defer func() { runEmacs = oldEmacs }()
 	for _, c := range []struct {
 		body string
 		code int

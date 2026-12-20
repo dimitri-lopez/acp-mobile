@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"net/http"
@@ -207,6 +208,15 @@ func handleCapture(w http.ResponseWriter, r *http.Request) {
 
 	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
 	defer cancel()
+	if m, err := phoneCall(ctx, "dl/phone-capture", hf, bf, captureTemplateKey()); err == nil {
+		file, _ := m["value"].(string)
+		writeJSON(w, map[string]interface{}{"ok": true, "heading": heading, "file": file, "via": "emacs-command"})
+		return
+	} else if !errors.Is(err, errNoPhoneAPI) {
+		log.Printf("capture: %v", err)
+		writeJSONError(w, http.StatusBadGateway, err.Error())
+		return
+	}
 	out, err := runEmacs(ctx, captureElisp(hf, bf, captureTemplateKey()))
 	if err != nil {
 		log.Printf("capture: %v: %s", err, out)
@@ -289,7 +299,19 @@ func handleSpawn(w http.ResponseWriter, r *http.Request) {
 
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
-	out, err := runEmacs(ctx, spawnElisp(cwd, req.Harness))
+	harness := req.Harness
+	if _, ok := spawnHarnesses[harness]; !ok {
+		harness = "hermes"
+	}
+	if _, err := phoneCall(ctx, "dl/phone-session-new", cwd, harness); err == nil {
+		writeJSON(w, map[string]interface{}{"ok": true, "cwd": cwd, "via": "emacs-command"})
+		return
+	} else if !errors.Is(err, errNoPhoneAPI) {
+		log.Printf("spawn: %v", err)
+		writeJSONError(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	out, err := runEmacs(ctx, spawnElisp(cwd, harness))
 	if err != nil {
 		log.Printf("spawn: %v: %s", err, out)
 		writeJSONError(w, http.StatusBadGateway, fmt.Sprintf("%v: %s", err, strings.TrimSpace(string(out))))
@@ -353,6 +375,18 @@ func handleKill(w http.ResponseWriter, r *http.Request) {
 
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
+	if _, err := phoneCall(ctx, "dl/phone-session-close", req.SessionID, req.BufferName); err == nil {
+		writeJSON(w, map[string]bool{"ok": true})
+		return
+	} else if !errors.Is(err, errNoPhoneAPI) {
+		var pe *phoneError
+		if errors.As(err, &pe) && strings.Contains(pe.msg, "not found") {
+			writeJSONError(w, http.StatusNotFound, "session not found or already closed")
+			return
+		}
+		writeJSONError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
 	out, err := runEmacs(ctx, killElisp(req.SessionID, req.BufferName))
 	if err != nil {
 		log.Printf("kill: %v: %s", err, out)

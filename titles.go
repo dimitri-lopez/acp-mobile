@@ -8,6 +8,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"os/exec"
 	"strings"
@@ -81,6 +82,13 @@ func handleRename(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 	defer cancel()
+	if _, err := phoneCall(ctx, "dl/phone-session-rename", req.SessionID, req.Title); err == nil {
+		writeJSON(w, map[string]string{"title": req.Title})
+		return
+	} else if !errors.Is(err, errNoPhoneAPI) {
+		writeJSONError(w, http.StatusBadGateway, err.Error())
+		return
+	}
 	if out, err := renameHermesSession(ctx, req.SessionID, req.Title); err != nil {
 		writeJSONError(w, http.StatusBadGateway, strings.TrimSpace(string(out))+": "+err.Error())
 		return
