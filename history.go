@@ -282,6 +282,19 @@ func snippetText(s string, n int) string {
 	return truncateRunes(s, n)
 }
 
+// truncateRunesNL truncates to n runes but keeps newlines and inner
+// whitespace, so preview message text renders markdown lists and code fences
+// as written. Only leading/trailing whitespace is trimmed (titles and
+// one-line snippets stay collapsed via snippetText).
+func truncateRunesNL(s string, n int) string {
+	s = strings.TrimSpace(s)
+	r := []rune(s)
+	if len(r) <= n {
+		return s
+	}
+	return string(r[:n-1]) + "…"
+}
+
 const historySelect = `
 SELECT s.id, COALESCE(s.title, ''), COALESCE(s.source, ''), COALESCE(s.created_source, ''),
        COALESCE(s.cwd, ''), s.started_at, COALESCE(s.last_activity_at, s.started_at),
@@ -428,7 +441,7 @@ ORDER BY timestamp DESC, id DESC LIMIT ?`, id, previewMessages)
 		if err := rows.Scan(&m.Role, &m.Text, &m.Time); err != nil {
 			return it, nil, err
 		}
-		m.Text = truncateRunes(strings.TrimSpace(m.Text), previewMaxRunes)
+		m.Text = truncateRunesNL(m.Text, previewMaxRunes)
 		msgs = append(msgs, m)
 	}
 	for i, j := 0, len(msgs)-1; i < j; i, j = i+1, j-1 {
@@ -833,7 +846,7 @@ func ompPreview(path string) ([]previewMessage, error) {
 		if tm, err := time.Parse(time.RFC3339Nano, line.Timestamp); err == nil {
 			ts = float64(tm.UnixMilli()) / 1000
 		}
-		ring = append(ring, previewMessage{Role: line.Message.Role, Text: truncateRunes(t, previewMaxRunes), Time: ts})
+		ring = append(ring, previewMessage{Role: line.Message.Role, Text: truncateRunesNL(t, previewMaxRunes), Time: ts})
 		if len(ring) > previewMessages {
 			ring = ring[1:]
 		}
