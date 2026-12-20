@@ -469,14 +469,16 @@
       { ico: '›', label: 'Open', act: () => navigate({ view: 'chat', pid: s.pid }) },
       { ico: '▤', label: 'Browse files', sub: shortPath(s.cwd), act: () => openFiles(s.cwd) },
       { ico: '+', label: 'New agent here', sub: shortPath(s.cwd), act: () => openNewAgent(s.cwd) },
-      s.bufferName && { ico: '✕', label: 'Close session', sub: s.bufferName, danger: true, act: () => killSession(s) },
+      (s.sessionId || s.bufferName) && { ico: '✕', label: 'Close session', danger: true, act: () => killSession(s) },
     ]);
   }
 
   async function killSession(s) {
-    if (!confirm('Close "' + (s.bufferName || sessionName(s)) + '"? This kills the agent.')) return;
+    if (!confirm('Close "' + sessionName(s) + '"? This kills the agent.')) return;
     try {
-      await api('api/kill', { bufferName: s.bufferName });
+      // By session id: shells are renamed after their first turn and several
+      // can share the original buffer name the socket reports.
+      await api('api/kill', { sessionId: s.sessionId || '', bufferName: s.sessionId ? '' : s.bufferName });
       toast('Session closed');
       if (chat.pid === s.pid) navigate({ view: 'dash' }, true);
       setTimeout(refreshSessions, 600);
@@ -2019,7 +2021,7 @@
     rows.push({ ico: '⚑', label: 'Quick capture', act: openCapture });
     rows.push({ ico: '✐', label: 'Mark up', sub: 'pin and draw on this screen, send it to an agent', act: startMarkup });
     rows.push({ ico: '↻', label: 'Reconnect', act: () => { const pid = chat.pid; disconnectChat(); openChat(pid); } });
-    if (s.bufferName) rows.push({ ico: '✕', label: 'Close session', sub: s.bufferName, danger: true, act: () => killSession(s) });
+    if (s.sessionId || s.bufferName) rows.push({ ico: '✕', label: 'Close session', danger: true, act: () => killSession(s) });
     menuRows(chat.title || 'Session', rows);
   }
   function pickFrom(title, options, onPick) {

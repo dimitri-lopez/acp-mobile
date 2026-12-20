@@ -291,15 +291,23 @@ func handleSpawn(w http.ResponseWriter, r *http.Request) {
 // meta-agent-shell-close-session when defined and otherwise kills the buffer
 // (agent-shell's kill-buffer-hook tears down the agent process) without
 // confirmation prompts, which would block the daemon.
-func killElisp(bufferName string) string {
-	name := elispString(bufferName)
-	return fmt.Sprintf(`(if (fboundp 'meta-agent-shell-close-session)
-    (meta-agent-shell-close-session %s)
-  (let ((buf (get-buffer %s)))
-    (when buf
-      (let ((kill-buffer-query-functions nil))
-        (kill-buffer buf))
-      t)))`, name, name)
+// killElisp finds the shell by ACP session id first: agent-shell-hq renames
+// shells after their first turn ("*agent: <title>*") while the socket meta
+// keeps the original name, which several sessions may share ("Hermes Agent
+// @ dimitril"). The name is used only when no session id is known, so a
+// stale shared name can never close the wrong session.
+func killElisp(sessionID, bufferName string) string {
+	id, name := elispString(sessionID), elispString(bufferName)
+	return fmt.Sprintf(`(let ((buf (if (not (string-empty-p %s))
+                (seq-find (lambda (b)
+                            (and (eq (buffer-local-value 'major-mode b) 'agent-shell-mode)
+                                 (equal (with-current-buffer b (ignore-errors (agent-shell-session-id))) %s)))
+                          (buffer-list))
+              (get-buffer %s))))
+  (when (and buf (buffer-live-p buf))
+    (let ((kill-buffer-query-functions nil))
+      (kill-buffer buf))
+    t))`, id, id, name)
 }
 
 func handleKill(w http.ResponseWriter, r *http.Request) {
@@ -308,26 +316,31 @@ func handleKill(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
+		SessionID  string `json:"sessionId"`
 		BufferName string `json:"bufferName"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		http.Error(w, "invalid request body", http.StatusBadRequest)
 		return
 	}
-	if req.BufferName == "" {
-		http.Error(w, "bufferName is required", http.StatusBadRequest)
+	if req.BufferName == "" && req.SessionID == "" {
+		http.Error(w, "sessionId or bufferName is required", http.StatusBadRequest)
+		return
+	}
+	if req.SessionID != "" && !validAcpSessionID.MatchString(req.SessionID) {
+		http.Error(w, "invalid session id", http.StatusBadRequest)
 		return
 	}
 	// Only allow characters that appear in agent-shell names
 	// (e.g. "Claude Code Agent @ myproject<2>").
-	if !validBufferName.MatchString(req.BufferName) {
+	if req.BufferName != "" && !validBufferName.MatchString(req.BufferName) {
 		http.Error(w, "invalid buffer name", http.StatusBadRequest)
 		return
 	}
 
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
-	out, err := runEmacs(ctx, killElisp(req.BufferName))
+	out, err := runEmacs(ctx, killElisp(req.SessionID, req.BufferName))
 	if err != nil {
 		log.Printf("kill: %v: %s", err, out)
 		writeJSONError(w, http.StatusInternalServerError, fmt.Sprintf("%v: %s", err, strings.TrimSpace(string(out))))
