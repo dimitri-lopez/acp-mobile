@@ -219,6 +219,8 @@
     export: '<path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/><path d="M12 11v6"/><path d="m9 14 3 3 3-3"/>',
     fold: '<path d="m7 9 5 5 5-5"/>',
     keys: '<rect x="3" y="6" width="18" height="12" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M7 10h.01M11 10h.01M15 10h.01M8 14h8" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>',
+    up: '<path d="m6 15 6-6 6 6"/>',
+    left: '<path d="m15 18-6-6 6-6"/>',
   };
   const GLYPH_ICON = { '✎': 'edit', '✐': 'edit', '⧉': 'copy', '❏': 'copy', '↗': 'ext', '✕': 'x', 'ⓘ': 'info', '✓': 'check',
     '↻': 'refresh', '↺': 'refresh', '⚑': 'flag', '⌕': 'search', '☰': 'list', '▤': 'file', '›': 'right', '▸': 'right', '▾': 'down',
@@ -2846,7 +2848,7 @@
   const edit = {
     path: null, real: null, cm: null, dirty: false, saving: false, conflict: null,
     tick: 0, point: 0, savedText: '', readOnly: false, fallback: false,
-    reading: false, pair: null, name: '', title: '', openedMs: 0,
+    reading: false, pair: null, name: '', title: '', openedMs: 0, suppress: false,
   };
   // Timers: saveTimer debounces edits (~600 ms), pointTimer debounces the
   // phone point (~800 ms) on scroll/caret moves.
@@ -3356,6 +3358,7 @@
   }
 
   function onEditChange() {
+    if (edit.suppress) return;
     if (!edit.dirty) setDirty(true);
     clearTimeout(saveTimer);
     saveTimer = setTimeout(() => flushEdits(), 600);
@@ -3434,6 +3437,7 @@
     rdOpened(r.path, anchor);
     attachEditAutoHide(cm);
     bindPointSync(cm);
+    bindOrgActions(cm);
     loadRemarks(r.path);
     syncAskFab();
     if (anchor) requestAnimationFrame(() => jumpEdit(anchor));
@@ -3468,6 +3472,72 @@
     if (!v) return;
     v.dom.addEventListener('pointerup', schedulePoint, true);
     v.dom.addEventListener('keyup', schedulePoint, true);
+  }
+
+  // --- org structure editing (m1-emacs T46) ---
+  // A long press on a heading or list-item line (in reading mode) opens a
+  // compact Up · Down · Promote · Demote sheet. Each runs dl/phone-org and the
+  // returned buffer state replaces the doc, keeping scroll and the caret on
+  // the moved item. Built as a row list so more heading actions can be added.
+  const orgAct = { pos: 0 };
+  function isOrgStructLine(text) {
+    if (/^\*+[ \t]/.test(text)) return true; // heading
+    return /^[ \t]+(?:[-+]|\d+[.)]|[a-zA-Z][.)])[ \t]/.test(text); // plain-list item
+  }
+  function openOrgActions(lineFrom) {
+    if (!edit.cm || !edit.real) return;
+    orgAct.pos = u16ToCp(edit.cm.view.state.doc.toString(), lineFrom);
+    menuRows((edit.title || edit.name || 'Document'), [
+      { ico: 'up', label: 'Up', act: () => runOrgAction('up') },
+      { ico: 'down', label: 'Down', act: () => runOrgAction('down') },
+      { ico: 'left', label: 'Promote', act: () => runOrgAction('left') },
+      { ico: 'right', label: 'Demote', act: () => runOrgAction('right') },
+    ]);
+  }
+  async function runOrgAction(dir) {
+    if (!edit.cm || !edit.real) return;
+    const file = edit.real, pos = orgAct.pos;
+    const t0 = performance.now();
+    try {
+      const j = await api('api/command', { name: 'dl/phone-org', args: [file, pos, dir] });
+      if (!j || j.error) { toast((j && j.error) || 'Move failed', true); return; }
+      if (j.text != null && edit.cm && edit.real === j.path) {
+        const v = edit.cm.view;
+        edit.suppress = true;
+        try {
+          if (v.state.doc.toString() !== j.text) {
+            v.dispatch({ changes: { from: 0, to: v.state.doc.length, insert: j.text } });
+          }
+        } finally { edit.suppress = false; }
+        edit.savedText = j.text; edit.tick = j.tick || edit.tick; edit.point = j.point || 0;
+        setDirty(false);
+        const ms = Math.round(performance.now() - t0);
+        requestAnimationFrame(() => scrollToPoint(cpToU16(j.text, j.point || 0)));
+        if (ms > 300) toast('Moved (' + ms + ' ms)');
+      }
+    } catch (e) { toast('Move failed: ' + e.message, true); }
+  }
+  function bindOrgActions(cm) {
+    const v = cm.view;
+    if (!v) return;
+    const dom = v.dom;
+    let lp = null, x0 = 0, y0 = 0;
+    dom.addEventListener('pointerdown', e => {
+      if (e.button != null && e.button !== 0) return;
+      x0 = e.clientX; y0 = e.clientY;
+      clearTimeout(lp);
+      lp = setTimeout(() => {
+        const pos = v.posAtCoords({ x: x0, y: y0 });
+        if (pos == null) return;
+        const line = v.state.doc.lineAt(pos);
+        // Reading mode only: an editing-mode long press selects text instead.
+        if (!(edit.reading || edit.readOnly)) return;
+        if (isOrgStructLine(line.text)) { if (navigator.vibrate) navigator.vibrate(10); openOrgActions(line.from); }
+      }, 480);
+    });
+    dom.addEventListener('pointermove', e => { if (Math.abs(e.clientX - x0) + Math.abs(e.clientY - y0) > 12) clearTimeout(lp); });
+    for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) dom.addEventListener(ev, () => clearTimeout(lp));
+    dom.addEventListener('contextmenu', e => { if (edit.reading || edit.readOnly) e.preventDefault(); });
   }
 
   // Re-entering a clean editor: reload only if the buffer changed meanwhile
