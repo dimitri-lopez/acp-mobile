@@ -14,6 +14,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"unicode/utf8"
 )
 
 const (
@@ -72,6 +73,18 @@ func mergeToolUpdate(dst, src map[string]json.RawMessage) {
 	}
 }
 
+// cutUTF8 returns s cut to at most n bytes, never splitting a multibyte
+// character (n is a byte limit on the decoded text, not the raw JSON).
+func cutUTF8(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	for n > 0 && !utf8.RuneStart(s[n]) {
+		n--
+	}
+	return s[:n]
+}
+
 func truncateRawOutput(upd map[string]json.RawMessage) {
 	v, ok := upd["rawOutput"]
 	if !ok || len(v) <= replayRawOutputMax {
@@ -79,15 +92,16 @@ func truncateRawOutput(upd map[string]json.RawMessage) {
 	}
 	var s string
 	if json.Unmarshal(v, &s) == nil {
-		if len(s) > replayRawOutputMax {
-			s = s[:replayRawOutputMax] + "\n… (truncated)"
+		// v is the raw JSON (escapes included); the decoded s may be shorter.
+		if len(s) <= replayRawOutputMax {
+			return
 		}
-		b, _ := json.Marshal(s)
+		b, _ := json.Marshal(cutUTF8(s, replayRawOutputMax) + "\n… (truncated)")
 		upd["rawOutput"] = b
 		return
 	}
 	// Structured output: keep it as text, cut.
-	b, _ := json.Marshal(string(v[:replayRawOutputMax]) + "\n… (truncated)")
+	b, _ := json.Marshal(cutUTF8(string(v), replayRawOutputMax) + "\n… (truncated)")
 	upd["rawOutput"] = b
 }
 
@@ -135,8 +149,10 @@ func trimPermission(line []byte) []byte {
 	for _, c := range content {
 		for _, k := range []string{"oldText", "newText"} {
 			var s string
-			if v, ok := c[k]; ok && len(v) > replayPermTextMax && json.Unmarshal(v, &s) == nil {
-				b, _ := json.Marshal(s[:replayPermTextMax] + "\n… (truncated)")
+			// Guard on the decoded length: the raw JSON v counts escapes
+			// (\n, \", \uXXXX), so len(v) > max does not mean len(s) > max.
+			if v, ok := c[k]; ok && len(v) > replayPermTextMax && json.Unmarshal(v, &s) == nil && len(s) > replayPermTextMax {
+				b, _ := json.Marshal(cutUTF8(s, replayPermTextMax) + "\n… (truncated)")
 				c[k] = b
 				changed = true
 			}
