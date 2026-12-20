@@ -1519,3 +1519,24 @@ button.hh-day .hh-chev { margin-left: 0; }
 .up-path code { flex: 1; min-width: 0; font: 400 calc(12px * var(--ts))/1.4 var(--font-mono); color: var(--muted); overflow-wrap: anywhere; }
 .up-path .icon-btn { flex: none; }
 /* ---- end pass2-home ---- */
+
+/* ---- pass2-core ---- */
+/* Pager dots live in the chat header under the title, never over thread text. */
+#chat .bar .pager-dots {
+  position: static; top: auto; left: auto; right: auto; z-index: auto;
+  justify-content: flex-start; gap: 4px; margin-top: 3px; pointer-events: none;
+}
+#chat .bar .pager-dots i { width: 4px; height: 4px; }
+
+/* Quick-replies pad: one row of answers, one horizontally scrolling row of
+   slash commands; Esc · stop is the first chip only while busy. */
+#chat .pad {
+  flex-direction: column; align-items: stretch; flex-wrap: nowrap;
+  overflow-x: hidden; overflow-y: auto; gap: 6px; touch-action: pan-y;
+}
+#chat .pad .pad-row {
+  display: flex; flex: none; gap: 8px; overflow-x: auto; scrollbar-width: none;
+  touch-action: pan-x;
+}
+#chat .pad .pad-row::-webkit-scrollbar { display: none; }
+/* ---- end pass2-core ---- */

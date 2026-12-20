@@ -1,0 +1,68 @@
+#+title: UI pass 2 — core worker report
+#+options: toc:nil
+
+Area: =core= (chat scroll, idle-busy, parking, pager dots, bell, context chip, quick-replies pad).
+Instance: =acp-p2-core= :8101, worktree =~/src/acp-mobile-p2-core= (branch =p2-core=).
+All seven items DONE; nothing deferred.
+
+* Scroll: opening a chat lands mid-thread / replay yanks
+- DONE.
+- Changed =web/app.js=: =openChat= (=startPin= on open), =finishReplay= (conditional pin + =syncAtBottom=), =flushRender= (scroll only when =atBottom && !chat.userScrolled=), the =thread= scroll/wheel listeners, and added =startPin=/=releasePin=/=syncAtBottom= plus a =ResizeObserver= on =#thread-inner=.
+- One scroll owner: pin to bottom on open, re-pin on every =#thread-inner= resize (late KaTeX/images), release the moment the user touches/wheels, and never re-scroll on replay end or prefetch adoption once the user has scrolled.
+- Before: =p2-core-probe.js= — wheel-up during replay ended at =scrollTop 1544= (yanked to bottom), =afterReplay.st=1544=, =atBottom=true=.
+- After: =p2-core-trace.js= — same scroll-up ends at =scrollTop 0=, =atBottom=false=, and stays there through 30 samples; =p2-core-verify.js= reports =YANKED NO=.
+
+* Idle chats look busy (typing dots, Stop, progress)
+- DONE.
+- Changed =web/app.js=: added =clearBusyIfIdle=, called from =finishReplay= and =unparkChat=; =refreshSessions= clears a busy open chat when the server row says =idle= and there has been no live stream for ~10 s; =attachWs= records =chat.streamAt=.
+- Before: =p2-core-probe.js= — pids 1977682, 2028110, 2105294 all =busy:true= with typing dots and progress on, while =/api/sessions= said =idle=.
+- After: =p2-core-verify.js= — all six idle chats report ={busy:false,typing:false,progress:false,stop:false}=.
+
+* Park every live session
+- DONE.
+- Changed =web/app.js=: removed =PARK_MAX= (no fixed cap); =parkChat= never evicts by size, =refreshSessions= still drops parked chats whose session is gone, =prefetchAll= keeps prefetching only swipe neighbours and still skips histories over ~1500 messages.
+- Measured with =p2-core-verify.js= cycling six chats twice: round-2 synchronous swaps 12–255 ms and paint 29–334 ms (the 255/334 ms outlier is the 144-item “UI discussion” thread; the other five are 12–92 ms sync). No chat is cold on the second round — the audit’s “back to a chat 4 switches ago: 0.7–0.9 s” case is gone.
+
+* Pager dots draw over text
+- DONE.
+- Changed =web/index.html= (moved =#pager-dots= into =#chat-title-wrap= under the title) and =web/app.css= (=#chat .bar .pager-dots= static, left-aligned, small dots).
+- Screenshot =hermes-chat-idle.png=: dots sit under the title inside the header, no overlap with the first thread line.
+
+* Bell only for blockers
+- DONE.
+- Changed =web/app.js=: added =asksQuestion= and =blocker= (=permission=, or unread and the last reply ends in “?”); =updateChatChrome= counts =blocker= instead of =needsYou= for =#chat-waiting=. Pager dots still tint on =needsYou= (unread replies).
+- Verified =#chat-waiting= hidden with =n=0= on the current sessions (all idle, no questions), matching “unread replies do not count”.
+
+* Context chip: always a %
+- DONE.
+- Changed =web/app.js=: added =ctxWindow= (parses =[1m]=/=Nk= suffixes; opus→1M, sonnet/haiku→200k, deepseek→128k, gpt/gemini/claude/o*→200k) and =usageChipRender= uses =usCtxSize() || ctxWindow(model)= so the stored-transcript estimate is divided by a known window.
+- Before: chip opened as “~234k” and flipped to “~23%”. After (=p2-core-verify.js=): chip is “~23%” from 200 ms onward, never a token count.
+
+* Quick-replies pad
+- DONE.
+- Changed =web/app.js=: =renderPad= builds one =pad-answers= row (7 quick replies, =Esc · stop= prepended only while =chat.busy=) and one =pad-cmds= row from =available_commands=; added the =padExtraActions(pad)= hook (empty, for another worker’s “Attach image”). =web/app.css=: =.pad= is now a column of two horizontally scrolling =pad-row= s.
+- Verified (=p2-core-padbusy.js=): idle pad =pad-answers[7]=, first chip “Yes”, no stop; busy pad =pad-answers[8]=, first chip “Esc · stop”. Screenshots =hermes-pad-idle.png=, =hermes-pad-busy.png=.
+
+* Verification
+- Go: =nix shell nixpkgs#go -c go test ./...= and =go vet ./...= pass; =node --check web/app.js= passes.
+- Screenshots in =~/.hermes/cache/scratch/p2-core-shots/=: =hermes-chat-idle.png=, =hermes-pad-idle.png=, =hermes-pad-busy.png=, =pomegranate-chat-idle.png=, =pomegranate-pad-idle.png=; looked at in both themes, no page errors.
+
+* Unsure
+- =ctxWindow= maps the legacy =opus= shorthand to a 1 M window (matches the observed 234k → 23%); older Opus sessions at 200k would read high, but the live =usage_update= size overwrites it after replay. Unknown model names still fall back to a bare token count rather than a wrong %.
+- The bell’s “question” signal is the last reply ending in “?” (the only per-session signal =/api/sessions= exposes); numbered-option questions whose final paragraph is the options, not the question, will not ring the bell.
+
+* Follow-up: scroll reset on wake and switch
+- DONE.
+- Report: “scroll and position in the chat sometimes get reset when sleeping my phone and turning it back on and also when changing sessions in the switcher”.
+- Reproduced with =p2-core-fu-repro.js= (sampling =#thread= =scrollTop= every 16 ms): wake (visibilitychange hidden → =AcpApp.chat.ws.close()= → visible) landed the thread at the bottom (=scrollTop= 0 → 14020, top item =iid 57= instead of =iid 54=); switch A→B→A landed it at the top (=scrollTop 0=, top item =iid 33= instead of =iid 54=).
+- Root cause found: =parkChat= and =saveSnap= read =thread.scrollTop= *after* moving the children into a fragment, so the browser had already clamped it to 0; the saved “position” was always 0. Wake did =resetChat= (wipe) → full replay → =scrollToBottom=, losing the spot; adopt/park restored only the clamped number.
+- Fix (=web/app.js=): =captureAnchor= / =restoreAnchor= — an anchor is “at bottom”, else the top visible message’s model id (=data-iid=, stable across re-renders) plus its pixel offset. Saved before any wipe/fragment move (=parkChat=, =saveSnap=, =adopt=, =persistChatSnap=, =scheduleReconnect=), restored in =unparkChat=, =showSnap=, =restoreChatSnap=, =adopt=’s finally, and =finishReplay= (=chat.pendingAnchor=), all as one instant =scrollTop= jump (no smooth). The pin stays armed only when the anchor is “at bottom”. =scheduleReconnect= captures the anchor before =resetChat= so a wake/reconnect re-renders and returns to the same spot. Removed the only =behavior:'smooth'= (Home status-line jump).
+- After =p2-core-fu-repro.js=: wake restores =scrollTop 7010= with top item =iid 54= offset =−1560= (identical to before); switch A→B→A restores the same =iid 54= / offset =−1560= instantly. Round-1 verification still passes (=YANKED NO=, all idle chats =busy:false=, chip =~23%=, no cold reopens).
+- The swipe pager reaches the same =navigate → openChat → unparkChat → restoreAnchor= path, so its position restoration is the same code. Observation (pre-existing, not fixed here): the swipe neighbour is =ordered()= by rank, and =markViewed= re-ranks on open, so swipe-left-then-right can land on a different session; unrelated to scroll.
+
+* Follow-up: idle-chat busy on “UI discussion”
+- DONE (investigated, not a live bug).
+- The round-1 =pomegranate-pad-idle.png= showed “Esc · stop” + the progress line on “UI discussion” (pid 1977682).
+- Its =/api/sessions= row now reads =state:"idle"=, =lastUser= “/steer Can you start up a hermes shell for the backlog…” and =lastAgent= “Nothing is left running here, so you can close this thread.” — i.e. the screenshot was taken during that steer, while the session was genuinely =working= (the “idle” label was captured at script start and went stale). Not a re-arm after =clearBusyIfIdle=.
+- Verified =p2-core-busytrace.js=: opening 1977682 today is =busy:false, rep:false, stop:false, progress:false= for the full 12 s trace (covers replay + prefetch adopt). =p2-core-fu-pad.js= (both themes): pad first chip “Yes”, no stop, no progress line; fresh screenshots =hermes-uidiscussion-pad.png=, =pomegranate-uidiscussion-pad.png=.
+- Hardening (defensive): =clearBusyIfIdle= and the =refreshSessions= idle-busy net now also =renderBelt()= / =renderPad()=, so a cleared busy can never leave a stale “Esc · stop” chip or belt behind.

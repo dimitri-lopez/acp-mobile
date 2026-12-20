@@ -106,7 +106,8 @@
     try {
       const html = inner.innerHTML;
       if (html.length > 600e3) return;
-      localStorage.setItem(CSNAP_KEY, JSON.stringify({ pid: chat.pid, html, bottom: atBottom, scroll: thread.scrollTop, t: Date.now() }));
+      const anchor = captureAnchor();
+      localStorage.setItem(CSNAP_KEY, JSON.stringify({ pid: chat.pid, html, bottom: atBottom, scroll: thread.scrollTop, anchor, t: Date.now() }));
     } catch (_) { }
   }
   function restoreChatSnap(pid) {
@@ -114,7 +115,8 @@
       const v = JSON.parse(localStorage.getItem(CSNAP_KEY) || 'null');
       if (!v || v.pid !== pid || Date.now() - v.t > LAST_TTL || inner.children.length) return false;
       inner.innerHTML = v.html;
-      if (v.bottom) scrollToBottom(); else thread.scrollTop = v.scroll;
+      if (v.anchor) restoreAnchor(v.anchor);
+      else if (v.bottom) scrollToBottom(); else thread.scrollTop = v.scroll;
       chat.snapShown = true;
       return true;
     } catch (_) { return false; }
@@ -265,6 +267,11 @@
   function markViewed(s) { if (s) localStorage.setItem(viewedKey(s), fingerprint(s)); }
   function isUnread(s) { return s.state === 'idle' && (s.lastAgent || s.lastUser) && localStorage.getItem(viewedKey(s)) !== fingerprint(s); }
   function needsYou(s) { return s.state === 'permission' || isUnread(s); }
+  // The agent's last reply ends in a question: it is waiting on an answer.
+  function asksQuestion(s) { return /\?\s*$/.test((s.lastAgent || '').trim()); }
+  // Bell-worthy blockers only: a permission prompt or a question. Plain
+  // unread replies do not count (they tint the pager dots instead).
+  function blocker(s) { return s.state === 'permission' || (isUnread(s) && asksQuestion(s)); }
   function rank(s) { return s.state === 'permission' ? 0 : isUnread(s) ? 1 : s.state === 'working' ? 2 : 3; }
   function ordered() {
     return sessions.slice().sort((a, b) => rank(a) - rank(b) || sessionName(a).localeCompare(sessionName(b)) || a.pid - b.pid);
@@ -281,6 +288,12 @@
       if (chat.pid) markViewed(sessions.find(s => s.pid === chat.pid));
       renderDash();
       updateChatChrome();
+      // A session the server now calls idle, open and busy with no live
+      // stream for ~10s, had a turn without an end: clear the stale busy.
+      if (state.view === 'chat' && chat.pid && chat.busy && !chat.replaying) {
+        const s = sessions.find(x => x.pid === chat.pid);
+        if (s && s.state === 'idle' && (!chat.streamAt || Date.now() - chat.streamAt > 10000)) { setBusy(false); renderBelt(); renderPad(); }
+      }
       // Drop parked chats whose session is gone; prefetch the rest.
       for (const [pid, e] of parked) if (!sessions.some(s => s.pid === pid)) { parked.delete(pid); if (e.state.ws) { e.state.ws.onclose = null; e.state.ws.close(); } }
       prefetchAll();
@@ -388,7 +401,7 @@
     if (mx && mx.pct >= 40) parts.push('<button type="button" class="st st-pool lv' + usLevel(mx.pct) + '" id="st-pool" aria-label="highest usage pool ' + usPct(mx.pct) + '">' + esc(mx.short || 'usage') + ' ' + usPct(mx.pct) + '</button>');
     sub.innerHTML = parts.join('<span class="st-sep">·</span>');
     const need = $('st-need'); if (need) need.addEventListener('click', e => { e.stopPropagation(); openWaiting(); });
-    const work = $('st-work'); if (work) work.addEventListener('click', e => { e.stopPropagation(); $('dash-list').scrollTo({ top: 0, behavior: 'smooth' }); });
+    const work = $('st-work'); if (work) work.addEventListener('click', e => { e.stopPropagation(); $('dash-list').scrollTop = 0; });
     const pool = $('st-pool'); if (pool) pool.addEventListener('click', e => { e.stopPropagation(); usageSheet(); openSheet('sheet-usage'); if (!us.data) usageLoad(false); });
   }
   function usMaxPct() {
@@ -600,6 +613,8 @@
     // rendered on open; earlier turns render on demand, TURN_PAGE at a time.
     resuming: false, bulk: false, loadingMore: false, userScrolled: false, moreEl: null,
     replayStart: 0, replayHasCmds: false, replayNoteAt: 0,
+    streamAt: 0, // last live (non-replay) socket message, for the idle-busy check
+    pendingAnchor: null, // anchor to restore after the next replay render (wake/reconnect/snap)
   };
   const TURN_PAGE = 10;
   // Set by the History resume flow right before it opens the chat: that
@@ -614,7 +629,8 @@
       sessionId: null, items: [], replaying: false, replayBuf: [], busy: false, cur: null, curThought: null,
       tools: new Map(), perms: new Map(), plan: null, modes: [], mode: null, config: [], commands: [],
       queue: [], promptIds: new Set(), usage: null, agentName: '', renderFrom: 0, title: '',
-      bulk: false, loadingMore: false, userScrolled: false, moreEl: null, replayHasCmds: false, replayNoteAt: 0,
+      bulk: false, loadingMore: false, userScrolled: false, moreEl: null, replayHasCmds: false, replayNoteAt: 0, streamAt: 0,
+      pendingAnchor: null,
     });
     clearTimeout(chat.replayTimer);
     inner.textContent = '';
@@ -632,27 +648,26 @@
   const snaps = new Map();
   // Parked chats: leaving a chat keeps its socket open and its state and
   // rendered thread in memory; updates that arrive meanwhile are buffered.
-  // Coming back swaps it all in with no reconnect and no replay.
-  const PARK_MAX = 3;        // live chats kept warm: the swipe neighbours
+  // Coming back swaps it all in with no reconnect and no replay. Every live
+  // session stays parked (no fixed cap); refreshSessions drops the ones whose
+  // session is gone.
   const PREFETCH_MAX_MSGS = 1500; // bigger histories are not preloaded (parsing them janks)
   const parked = new Map();
   function parkChat() {
     if (!chat.pid || chat.replaying || !chat.ws || chat.ws.readyState !== 1) return false;
     flushRender(); // nothing of this chat may render into the next one
+    // Both reads happen before the fragment move, which clamps scrollTop to 0.
+    const anchor = captureAnchor();
+    const scroll = atBottom ? -1 : thread.scrollTop; // raw, for the swipe ghost pane
     const frag = document.createDocumentFragment();
     while (inner.firstChild) frag.appendChild(inner.firstChild);
     clearTimeout(chat.replayTimer); clearTimeout(chat.reconnectTimer);
-    const entry = { state: Object.assign({}, chat), frag, scroll: atBottom ? -1 : thread.scrollTop, buf: [], dead: false };
+    const entry = { state: Object.assign({}, chat), frag, anchor, scroll, buf: [], dead: false };
     const ws = chat.ws;
     ws.onmessage = e => entry.buf.push(e.data);
     ws.onclose = () => { entry.dead = true; };
     parked.delete(chat.pid);
     parked.set(chat.pid, entry);
-    while (parked.size > PARK_MAX) {
-      const [k, old] = parked.entries().next().value;
-      parked.delete(k);
-      if (old.state.ws) { old.state.ws.onclose = null; old.state.ws.close(); }
-    }
     snaps.delete(chat.pid);
     chat.ws = null;
     return true;
@@ -662,7 +677,7 @@
     if (!e) return false;
     parked.delete(pid);
     if (e.dead || !e.state.ws || e.state.ws.readyState !== 1) {
-      snaps.set(pid, { frag: e.frag, title: e.state.title, scroll: e.scroll });
+      snaps.set(pid, { frag: e.frag, title: e.state.title, anchor: e.anchor });
       return false;
     }
     const keep = { quote: chat.quote };
@@ -671,9 +686,10 @@
     attachWs(chat.ws);
     for (const d of e.buf) { try { handle(JSON.parse(d), true); } catch (_) {} }
     groupTools();
-    if (e.scroll < 0) scrollToBottom(); else thread.scrollTop = e.scroll;
+    restoreAnchor(e.anchor);
     setConn(chat.busy ? 'busy' : 'ok');
     setBusy(chat.busy);
+    clearBusyIfIdle();
     updateComposer(); renderBelt(); renderPad();
     return true;
   }
@@ -714,7 +730,7 @@
     // Never swap the DOM under a finger: wait until scrolling has settled.
     if (chat.replaying || sw || ghost || Date.now() - lastInputAt < 1500 || document.visibilityState !== 'visible') { setTimeout(() => adopt(pid, ws, msgs, late), 400); return; }
     flushRender();
-    const cur = { state: Object.assign({}, chat), frag: document.createDocumentFragment(), scroll: atBottom ? -1 : thread.scrollTop, docTitle: document.title };
+    const cur = { state: Object.assign({}, chat), frag: document.createDocumentFragment(), anchor: captureAnchor(), docTitle: document.title };
     while (inner.firstChild) cur.frag.appendChild(inner.firstChild);
     try {
       resetChat();
@@ -734,7 +750,7 @@
       inner.appendChild(cur.frag);
       if (chat.pid) {
         groupTools();
-        if (cur.scroll < 0) scrollToBottom(); else thread.scrollTop = cur.scroll;
+        restoreAnchor(cur.anchor);
         setConn(chat.replaying ? '' : chat.busy ? 'busy' : 'ok');
         setBusy(chat.busy);
         updateComposer(); renderBelt(); renderPad(); updateChatChrome();
@@ -754,17 +770,18 @@
       // Only the swipe neighbours of the open chat; nothing from Home.
       const pick = i >= 0 ? [ord[(i + 1) % ord.length], ord[(i - 1 + ord.length) % ord.length]] : [];
       const next = pick.find(s => s && s.pid !== chat.pid && !parked.has(s.pid) && !prefetching.has(s.pid) && !s.resuming);
-      if (next && parked.size < PARK_MAX) { prefetch(next.pid); setTimeout(prefetchAll, 400); }
+      if (next) { prefetch(next.pid); setTimeout(prefetchAll, 400); }
     }, 300);
   }
 
   function saveSnap() {
     if (!chat.pid || chat.replaying || !inner.children.length) return;
+    const anchor = captureAnchor(); // before emptying
     const frag = document.createDocumentFragment();
     while (inner.firstChild) frag.appendChild(inner.firstChild);
     frag.querySelectorAll('.tool-sum').forEach(n => n.remove());
     snaps.delete(chat.pid);
-    snaps.set(chat.pid, { frag, title: chat.title, scroll: atBottom ? -1 : thread.scrollTop });
+    snaps.set(chat.pid, { frag, title: chat.title, anchor });
     while (snaps.size > SNAP_MAX) snaps.delete(snaps.keys().next().value);
   }
   function showSnap(pid) {
@@ -773,7 +790,7 @@
     snaps.delete(pid);
     inner.appendChild(s.frag);
     inner.querySelectorAll(':scope > .item').forEach(n => n.classList.remove('run-hidden'));
-    if (s.scroll < 0) scrollToBottom(); else thread.scrollTop = s.scroll;
+    restoreAnchor(s.anchor);
     chat.snapShown = true;
     return true;
   }
@@ -802,7 +819,13 @@
     updateChatChrome();
     chat.snapShown = false;
     if (unparkChat(pid)) { chat.title = s ? sessionName(s) : chat.title; updateChatChrome(); return; }
-    if (!showSnap(pid)) restoreChatSnap(pid);
+    if (showSnap(pid) || restoreChatSnap(pid)) {
+      // A snapshot placed the thread; remember its anchor so finishReplay
+      // restores the same spot after the live render, instead of pinning.
+      chat.pendingAnchor = captureAnchor();
+    } else {
+      startPin(); // a fresh open lands at the bottom; the pin survives the replay
+    }
     connect();
   }
 
@@ -837,6 +860,7 @@
         chat.replayTimer = setTimeout(finishReplay, replayIdle());
         if (chat.resuming && Date.now() - chat.replayNoteAt > 250) replayNote();
       } else {
+        chat.streamAt = Date.now();
         handle(msg, true);
       }
     };
@@ -855,8 +879,9 @@
       if (!chat.pid || state.view !== 'chat') return;
       const pid = chat.pid, quote = chat.quote, draft = $('prompt').value;
       const keepFirst = chat.firstMessage;
+      const anchor = captureAnchor(); // remember before the wipe + replay
       resetChat();
-      chat.pid = pid; chat.firstMessage = keepFirst;
+      chat.pid = pid; chat.firstMessage = keepFirst; chat.pendingAnchor = anchor;
       if (quote) setQuote(quote);
       $('prompt').value = draft;
       connect();
@@ -916,14 +941,26 @@
     chat.renderFrom = lastTurnStart();
     chat.snapShown = false;
     renderAll();
+    syncAtBottom(); // renderAll swapped content under an unchanged scrollTop
     if (!prefetching.has(chat.pid)) prefetchAll();
     chat.lastReplay = { messages: msgs.length, items: chat.items.length, rendered: chat.items.length - chat.renderFrom, ms: Math.round(performance.now() - t0) };
+    clearBusyIfIdle();
     setConn(chat.busy ? 'busy' : 'ok');
     updateComposer();
     renderBelt();
     renderPad();
     updateChatChrome();
-    scrollToBottom();
+    if (prefetching.has(chat.pid)) {
+      // A prefetch renders a neighbour off-screen; the visible chat's scroll
+      // is restored by adopt()'s finally, so leave it alone here.
+    } else if (chat.pendingAnchor) {
+      const a = chat.pendingAnchor; chat.pendingAnchor = null;
+      restoreAnchor(a); // wake/reconnect/snapshot: return to the remembered spot
+    } else if (chat.userScrolled) {
+      releasePin(); // never yank: the user scrolled during the replay
+    } else {
+      startPin();
+    }
     if (chat.firstMessage && chat.sessionId) {
       const t = chat.firstMessage; chat.firstMessage = null;
       sendText(t);
@@ -1230,6 +1267,14 @@
     if (!chat.replaying) setConn(wsOpen() ? (v ? 'busy' : 'ok') : 'err');
     renderTyping();
   }
+  // A multiplex replay of a turn driven from Emacs/Discord has no turn end,
+  // so the client can stay "busy" on a session the server already calls idle.
+  // Clear the dots, Stop button and progress line when the server row agrees.
+  function clearBusyIfIdle() {
+    if (!chat.busy) return;
+    const s = sessions.find(x => x.pid === chat.pid);
+    if (s && s.state === 'idle') { setBusy(false); renderBelt(); renderPad(); }
+  }
   function setConn(cls) { chat.conn = cls; updateChatSub(); }
 
   // The header is one row: back · title · context % · ⋯. Status words, the
@@ -1296,7 +1341,7 @@
     if (state.view === 'chat') document.title = title;
     updateChatSub();
     usageChipSync();
-    const waiting = sessions.filter(s => s.pid !== chat.pid && needsYou(s));
+    const waiting = sessions.filter(s => s.pid !== chat.pid && blocker(s));
     $('chat-waiting').hidden = !waiting.length;
     $('chat-waiting-n').textContent = waiting.length;
     const ord = ordered();
@@ -1326,7 +1371,9 @@
   function flushRender() {
     rafPending = false;
     if (chat.replaying) return;
-    const wasBottom = atBottom;
+    // Stick to the bottom only while the user has not taken the scroll
+    // (a touch/wheel hands it over; never yank them back down).
+    const wasBottom = atBottom && !chat.userScrolled;
     for (const it of dirty) {
       if (it.id < chat.renderFrom) continue;
       if (!it.el) { it.el = buildItem(it); insertItem(it); }
@@ -1466,7 +1513,7 @@
   function maybeLoadEarlier() {
     if (chat.userScrolled && chat.renderFrom > 0 && !chat.loadingMore && !chat.replaying && thread.scrollTop < 400) loadEarlier();
   }
-  for (const ev of ['touchstart', 'wheel']) thread.addEventListener(ev, () => { chat.userScrolled = true; }, { passive: true });
+  for (const ev of ['touchstart', 'wheel']) thread.addEventListener(ev, () => { chat.userScrolled = true; releasePin(); }, { passive: true });
   for (const ev of ['touchstart', 'touchmove', 'wheel', 'scroll']) document.addEventListener(ev, () => { lastInputAt = Date.now(); }, { passive: true, capture: true });
   thread.addEventListener('scroll', maybeLoadEarlier, { passive: true });
 
@@ -1850,28 +1897,43 @@
   // === /pass2-home: attach images ===
 
   const QUICK = ['Yes', 'No', 'Continue', 'Go ahead', 'Explain more', 'Summarize so far', 'Commit it'];
+  // One row of answers, one horizontally scrolling row of slash commands
+  // (from the agent's available_commands), and Esc · stop only while busy.
+  function padRow(cls) { return el('div', 'pad-row ' + cls); }
+  // Another worker appends actions here (e.g. an "Attach image" chip). Leave
+  // this hook in place; append to `pad` (or a padRow) with el() chips.
+  function padExtraActions(pad) {}
   function renderPad() {
     const pad = $('pad');
     pad.textContent = '';
-    const stop = el('button', 'chip key danger', 'Esc · stop');
-    stop.type = 'button';
-    stop.addEventListener('click', cancelTurn);
-    pad.appendChild(stop);
-    pad.appendChild(padAttachButton());
+    const answers = padRow('pad-answers');
+    if (chat.busy) {
+      const stop = el('button', 'chip key danger', 'Esc · stop');
+      stop.type = 'button';
+      stop.addEventListener('click', cancelTurn);
+      answers.appendChild(stop);
+    }
+    answers.appendChild(padAttachButton());
     for (const q of QUICK) {
       const c = el('button', 'chip'); c.type = 'button'; c.textContent = q;
       c.addEventListener('click', () => sendText(q));
-      pad.appendChild(c);
+      answers.appendChild(c);
     }
-    for (const cmd of chat.commands.slice(0, 30)) {
-      const c = el('button', 'chip key'); c.type = 'button'; c.textContent = '/' + cmd.name;
-      c.title = cmd.description || '';
-      c.addEventListener('click', () => {
-        if (cmd.input) { const p = $('prompt'); p.value = '/' + cmd.name + ' '; autosize(); updateComposer(); p.focus(); }
-        else sendText('/' + cmd.name);
-      });
-      pad.appendChild(c);
+    pad.appendChild(answers);
+    if (chat.commands.length) {
+      const cmds = padRow('pad-cmds');
+      for (const cmd of chat.commands.slice(0, 30)) {
+        const c = el('button', 'chip key'); c.type = 'button'; c.textContent = '/' + cmd.name;
+        c.title = cmd.description || '';
+        c.addEventListener('click', () => {
+          if (cmd.input) { const p = $('prompt'); p.value = '/' + cmd.name + ' '; autosize(); updateComposer(); p.focus(); }
+          else sendText('/' + cmd.name);
+        });
+        cmds.appendChild(c);
+      }
+      pad.appendChild(cmds);
     }
+    padExtraActions(pad);
   }
 
   $('pad-toggle').addEventListener('click', () => {
@@ -1953,9 +2015,50 @@
     atBottom = true;
     $('to-bottom').classList.remove('show');
   }
-  thread.addEventListener('scroll', () => {
+  // One scroll owner: while pinBottom is set, the thread stays pinned to the
+  // bottom. The ResizeObserver re-pins on every #thread-inner resize, so late
+  // layout (KaTeX, images) that grows the thread after the last scrollToBottom
+  // does not strand the reader mid-thread. The moment the user touches or
+  // wheels, releasePin() hands the scroll back to them for good.
+  let pinBottom = false;
+  function startPin() { pinBottom = true; scrollToBottom(); }
+  function releasePin() { pinBottom = false; }
+  function syncAtBottom() {
     atBottom = thread.scrollHeight - thread.clientHeight - thread.scrollTop < 80;
     $('to-bottom').classList.toggle('show', !atBottom);
+  }
+  // A scroll anchor is either "at bottom" or the top visible item (its model
+  // id, stable across re-renders of the same history) plus how far its top
+  // sits below the thread's top edge. It survives a wipe + re-render.
+  function captureAnchor() {
+    if (atBottom) return { bottom: true };
+    const tt = thread.getBoundingClientRect().top;
+    for (const k of inner.children) {
+      // Tool runs fold into a summary (and hide), so anchor on a message item.
+      if (k.classList && k.classList.contains('item') && !k.classList.contains('tool')) {
+        const r = k.getBoundingClientRect();
+        if (r.bottom > tt + 1) return { itemId: +k.dataset.iid, offset: Math.round(r.top - tt) };
+      }
+    }
+    return { bottom: true };
+  }
+  function restoreAnchor(a) {
+    if (!a) return;
+    if (a.bottom) { startPin(); return; }
+    releasePin();
+    const el = inner.querySelector('.item[data-iid="' + a.itemId + '"]');
+    if (el) {
+      const d = el.getBoundingClientRect().top - thread.getBoundingClientRect().top - a.offset;
+      thread.scrollTop += d; // one instant jump, never smooth
+    } else {
+      startPin(); // anchor item did not render: fall back to bottom
+    }
+    syncAtBottom();
+  }
+  new ResizeObserver(() => { if (pinBottom) scrollToBottom(); }).observe(inner);
+  thread.addEventListener('scroll', () => {
+    syncAtBottom();
+    if (!atBottom) releasePin();
   }, { passive: true });
   $('to-bottom').addEventListener('click', scrollToBottom);
 
@@ -4477,17 +4580,33 @@
   // ----- chat header chip
 
   function usCtxSize() { return +localStorage.getItem('acp-usage-ctx-size') || 0; }
+  // The model's context window in tokens, so the chip can show a % from the
+  // first paint (stored-transcript estimate ÷ window) instead of a bare token
+  // count that flips to a % later. Hermes model names carry the window as a
+  // suffix ([1m], [200k]); the shorthands cover the legacy names in state.db.
+  function ctxWindow(model) {
+    const m = (model || '').trim().toLowerCase();
+    const enc = m.match(/\[(\d+(?:\.\d+)?)\s*(m|k)\]$/);
+    if (enc) return Math.round(parseFloat(enc[1]) * (enc[2] === 'm' ? 1e6 : 1e3));
+    if (m === 'opus' || /(?:^|[^a-z])opus(?:[^a-z]|$)/.test(m)) return 1000000;
+    if (/sonnet|haiku/.test(m)) return 200000;
+    if (/deepseek/.test(m)) return 128000;
+    if (/gpt|gemini|claude|^o[0-9]/.test(m)) return 200000;
+    return 0;
+  }
   function usageChipRender() {
     const b = $('chat-usage');
     let pct = null, approx = false, tokOnly = 0;
     if (chat.usage && chat.usage.size) {
       pct = 100 * chat.usage.used / chat.usage.size;
     } else if (us.sess && us.sess.id === chat.sessionId && us.sess.contextEstimate) {
-      const size = usCtxSize();
+      const size = usCtxSize() || ctxWindow(us.sess.model);
       if (size) { pct = 100 * us.sess.contextEstimate / size; approx = true; }
       else tokOnly = us.sess.contextEstimate;
     } else if (chat.usage && chat.usage.used) {
-      tokOnly = chat.usage.used;
+      const size = usCtxSize() || ctxWindow(us.sess && us.sess.model);
+      if (size) { pct = 100 * chat.usage.used / size; approx = true; }
+      else tokOnly = chat.usage.used;
     }
     if (pct == null && !tokOnly) { b.hidden = true; b.textContent = ''; return; }
     b.hidden = false;
