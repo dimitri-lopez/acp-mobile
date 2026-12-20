@@ -339,6 +339,12 @@ From markup [[file:~/Dropbox/agent-markup/2026-12-20-023610.org][2026-12-20 02:3
 - Now: Reports, Read, Capture are equal width; New is narrower and its label sits lower.
 - Default: four equal columns, same height, icon and label aligned on one baseline; New keeps only its accent colour.
 
+** Reports
+*** TODO BUG: Lopsided space around the project / file separator
+- Markup [[file:~/Dropbox/agent-markup/2026-12-20-025407.org][2026-12-20 02:54]], pin 1: "weird spaces".
+- Now: rows read "notes/ board.org": =web/app.js= writes =<span class="rep-proj">notes</span> / board.org= into a flex row (=.rep .m { display:flex }=), and flex layout drops the space before the slash but keeps the one after.
+- Default: render it as one path, =notes/board.org=: the project in the muted colour, the slash and file name in the faint colour, no spaces, and the same style everywhere a project/file pair appears. Long file names still end in an ellipsis.
+
 * Done since the catalog started
 - (filled in as items ship)
 - Pass 2 shipped to β (=2ad666a=, sw v30), every Pass 2 item except where noted; worker reports in =docs/pass2-{core,global,home,read}.org=. Before/after montages: [[file:~/Dropbox/agent-markup/pass2/after-hermes.jpg][navy]] · [[file:~/Dropbox/agent-markup/pass2/after-pomegranate.jpg][pomegranate]]. Measured: =/api/sessions= 0.6 s → 6 ms; back to a visited chat 0.7–0.9 s → 24–65 ms; scroll position survives wake (socket drop) and A→B→A switch at the same item; idle chats show no busy state; β Reports drops the scratch root (27 rows, 0 scratch; backup =~/.acp-mobile-test/config.json.bak-pass2=). Not done: omp in New session (server spawns Hermes only); swipe-pager order can change after =markViewed= re-ranks (pre-existing, found by the core worker); ~70 px gap between a paper's author line and Abstract. Test harness (=p2-tests=) still in progress.
