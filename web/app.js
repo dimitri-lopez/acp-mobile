@@ -29,7 +29,8 @@
     toastTimer = setTimeout(() => t.classList.remove('show'), isErr ? 4000 : 2200);
   }
 
-  function shortPath(p) { return (p || '').replace(/^\/home\/[^/]+/, '~').replace(/^\/Users\/[^/]+/, '~'); }
+  // ~/.dropbox-hm/Dropbox is where Dropbox is mounted; show paths as opened.
+  function shortPath(p) { return (p || '').replace(/^\/home\/[^/]+/, '~').replace(/^\/Users\/[^/]+/, '~').replace(/^~\/\.dropbox-hm\/Dropbox(?=\/|$)/, '~/Dropbox'); }
   function timeAgo(ms) {
     const s = Math.max(0, (Date.now() - ms) / 1000);
     if (s < 60) return 'now';
@@ -334,6 +335,8 @@
     let s = String(text == null ? '' : text);
     s = s.replace(PREVIEW_KEYWORD_RE, '$1');
     s = s.replace(PREVIEW_PATH_RE, '$1`$3`');
+    // Paths already in code spans (files or directories): keep the last segment.
+    s = s.replace(/`[~\/][^`\s]*\/([^`\/\s]+\/?)`/g, '`$1`');
     return rowPreview(s);
   }
   // Dropbox is mounted at ~/.dropbox-hm/Dropbox; show paths as opened
@@ -3190,14 +3193,14 @@
     if (!edit.path) return;
     const allFolded = edit.cm && edit.cm.view && !!edit.cm.view.dom.querySelector('.cm-foldPlaceholder');
     menuRows((edit.title || edit.name || 'Document'), [
-      { ico: 'ⓘ', label: 'About this file', sub: shortPath(edit.real || edit.path), act: openAbout },
+      { ico: 'ⓘ', label: 'About this file', sub: shortPath(edit.path || edit.real).split('/').slice(-2).join('/'), act: openAbout },
       edit.cm && { ico: '☰', label: 'Outline', act: openEditToc },
       edit.reading && !edit.readOnly && { ico: '✎', label: 'Edit', sub: 'leave reading mode', act: editFromReading },
       edit.cm && { ico: '⌕', label: 'Search', act: () => edit.cm.search() },
       edit.cm && { ico: 'fold', label: allFolded ? 'Unfold all headings' : 'Fold all headings', act: () => (allFolded ? edit.cm.unfoldAll() : edit.cm.foldAll()) },
       { ico: 'inbox', label: 'Quick capture', act: () => openCapture() },
       { ico: 'markup', label: 'Mark up', sub: 'pin and draw on this screen, send it to an agent', act: startMarkup },
-      { ico: '⧉', label: 'Copy path', sub: shortPath(edit.real || edit.path), act: () => navigator.clipboard.writeText(edit.real || edit.path).then(() => toast('Copied'), () => toast('Copy failed', true)) },
+      { ico: '⧉', label: 'Copy path', sub: shortPath(edit.path || edit.real), act: () => navigator.clipboard.writeText(shortPath(edit.path || edit.real)).then(() => toast('Copied'), () => toast('Copy failed', true)) },
       { more: [
         { ico: 'export', label: 'Rendered export', sub: 'Emacs HTML export (slow, read-only)', act: () => navigate({ view: 'doc', path: edit.real || edit.path, export: true }) },
         { ico: 'refresh', label: 'Reload from disk', act: () => { if (edit.dirty && !confirm('Drop unsaved edits?')) return; const p = edit.path; edit.dirty = false; edit.path = null; loadEdit(p); } },
