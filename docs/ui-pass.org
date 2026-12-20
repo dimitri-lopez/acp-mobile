@@ -339,6 +339,13 @@ From markup [[file:~/Dropbox/agent-markup/2026-12-20-023610.org][2026-12-20 02:3
 - Now: Reports, Read, Capture are equal width; New is narrower and its label sits lower.
 - Default: four equal columns, same height, icon and label aligned on one baseline; New keeps only its accent colour.
 
+** Android app (needs a new APK)
+*** TODO Seamless system bars: edge-to-edge, and hidden while reading
+- Markup [[file:~/Dropbox/agent-markup/2026-12-20-025852.org][2026-12-20 02:58]], pin 1: "my notifications in the app are always showing and say with the navigation bar, can we make those more seamless?"
+- Now: the Android status bar (notifications) and navigation bar are always visible in their own system colours, framing the app.
+- Default, in =~/src/agent-android= (both flavours): edge-to-edge (the app draws under both bars, bar backgrounds transparent, icon colour following the theme), with the insets passed to the page so =--sat=/=--sab= keep content clear of them. In reading views (org view, papers) both bars hide with the header on scroll down and come back on scroll up or an edge swipe (immersive sticky, driven by a small JS → app bridge call). Ask: hide them in chat too? Default: no, only in reading views.
+- Ships with a new β APK over adb (and stable's when he asks).
+
 ** Org view
 From markup [[file:~/Dropbox/agent-markup/2026-12-20-025715.org][2026-12-20 02:57]] on =emacs-prior-art-2026-12-19/muse-ember.org=: "I think the colors and fontification of the headers could use a little work, I feel like we should have indentation in the header level we should have it such that single tap on a header folds double tap outs you in an editing mode and long is the embark".
 *** TODO Heading colours and type closer to his Doom faces
@@ -352,7 +359,7 @@ From markup [[file:~/Dropbox/agent-markup/2026-12-20-025715.org][2026-12-20 02:5
 - Default: tap anywhere on the heading folds/unfolds; double tap enters edit mode with the caret on that heading; long-press opens an embark-style action sheet for the heading: promote/demote, move up/down, TODO state, refile, narrow, copy link, Ask agent (later these call the Emacs commands; reorder/promote is a parked idea, this item gives it a home).
 *** TODO Crumbs sit in the header, not a second row below it
 - Markup [[file:~/Dropbox/agent-markup/2026-12-20-025808.org][2026-12-20 02:58]], pin 1: "remove space between bread crumbs and the very very top".
-- Now: two stacked bars once you scroll: back · title · ⋯ (56 px), then a crumb row under it; the header is also see-through, so the heading text behind it shows through.
+- Now: two stacked bars once you scroll: back · title · ⋯ (56 px), then a crumb row under it; the header is also see-through, so the text behind it shows through (again in the 02:58 screenshot: "daemon cleanly" under the title).
 - Default: once the big title has scrolled away, the crumbs replace the title in the header row itself (back · Already solved › Escape hatch… · ⋯), one bar, opaque surface; when the header auto-hides, the crumbs ride at the very top edge alone, no gap.
 *** TODO BUG?: Broken verbatim with dashes
 - Seen in the same screenshot: "=–daemon= <name>=" shows raw equals signs and an en dash; the source is likely =--daemon=<name>= inside verbatim, and the pass 2 dash rendering turned =--= into – before verbatim was recognised.
