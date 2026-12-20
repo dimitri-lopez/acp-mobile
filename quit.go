@@ -96,8 +96,21 @@ var signalEmacsUSR2 = func(pid int) error {
 	return proc.Signal(syscall.SIGUSR2)
 }
 
-// quitUseUSR2 enables step 3 (ACP_MOBILE_QUIT_USR2=1). See handleQuit.
+// quitUseUSR2 forces step 3 on (ACP_MOBILE_QUIT_USR2=1). Otherwise step 3
+// runs only when the daemon said, at the last pid check, that SIGUSR2 is
+// safe there (Doom phone-window.el's dl/phone-debugger is installed): a bare
+// daemon dies on SIGUSR2 because its debugger opens on the initial terminal.
 var quitUseUSR2 = os.Getenv("ACP_MOBILE_QUIT_USR2") == "1"
+
+var emacsUSR2Safe bool // guarded by emacsPIDMu
+
+const usr2SafeForm = `(and (fboundp 'dl/phone-usr2-safe) (dl/phone-usr2-safe) t)`
+
+func usr2Allowed() bool {
+	emacsPIDMu.Lock()
+	defer emacsPIDMu.Unlock()
+	return quitUseUSR2 || emacsUSR2Safe
+}
 
 // quitStep3Wait is the pause after SIGUSR2 before asking the daemon again.
 var quitStep3Wait = time.Second
@@ -117,7 +130,12 @@ func startEmacsPidLoop() {
 		ask := func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 			defer cancel()
-			askEmacsPid(ctx)
+			if askEmacsPid(ctx) > 0 {
+				out, err := runEmacs(ctx, usr2SafeForm)
+				emacsPIDMu.Lock()
+				emacsUSR2Safe = err == nil && strings.TrimSpace(string(out)) == "t"
+				emacsPIDMu.Unlock()
+			}
 		}
 		ask()
 		for {
@@ -163,18 +181,16 @@ func handleQuit(w http.ResponseWriter, r *http.Request) {
 		}
 		steps = append(steps, quitStep{ID: "quit", Label: "Emacs answered", Status: "done"})
 	} else {
-		steps = append(steps, quitStep{ID: "quit", Label: "Emacs answered", Status: "failed", Note: "keyboard-quit timed out"})
+		steps = append(steps, quitStep{ID: "quit", Label: "Emacs not answering", Status: "failed", Note: "keyboard-quit timed out after 2 s"})
 	}
 
-	// Step 3: only if step 2 timed out, SIGUSR2 + top-level. Off unless
-	// quitUseUSR2: on this Emacs 30.2 build a SIGUSR2 during a stuck loop
-	// kills the daemon (tested with the default debug-on-event 'sigusr2),
-	// which would be a restart nobody confirmed. Without it, a timeout goes
-	// straight to the confirmed Restart Emacs offer.
+	// Step 3: only if step 2 timed out, SIGUSR2 + top-level, and only when
+	// the daemon is known to survive it (usr2Allowed). Otherwise a timeout
+	// goes straight to the confirmed Restart Emacs offer.
 	restart := false
 	if answered {
 		steps = append(steps, quitStep{ID: "usr2", Label: "Emacs unstuck (SIGUSR2)", Status: "notneeded"})
-	} else if !quitUseUSR2 {
+	} else if !usr2Allowed() {
 		steps = append(steps, quitStep{ID: "usr2", Label: "Emacs still stuck", Status: "failed", Note: "restart Emacs to recover"})
 		restart = true
 	} else {

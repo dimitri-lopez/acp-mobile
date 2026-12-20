@@ -41,6 +41,9 @@ func TestHandleQuitDefaultNeverSignals(t *testing.T) {
 	signalled := 0
 	stubQuitEnv(t, func(int) bool { return true }, func(pid int) error { signalled = pid; return nil })
 	quitUseUSR2 = false
+	emacsPIDMu.Lock()
+	emacsUSR2Safe = false
+	emacsPIDMu.Unlock()
 	stubEmacs(t, func(expr string) (string, error) { return "", context.DeadlineExceeded })
 	emacsPIDMu.Lock()
 	emacsPID = 9999
