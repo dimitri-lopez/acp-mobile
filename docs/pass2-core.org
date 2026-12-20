@@ -1,0 +1,52 @@
+#+title: UI pass 2 — core worker report
+#+options: toc:nil
+
+Area: =core= (chat scroll, idle-busy, parking, pager dots, bell, context chip, quick-replies pad).
+Instance: =acp-p2-core= :8101, worktree =~/src/acp-mobile-p2-core= (branch =p2-core=).
+All seven items DONE; nothing deferred.
+
+* Scroll: opening a chat lands mid-thread / replay yanks
+- DONE.
+- Changed =web/app.js=: =openChat= (=startPin= on open), =finishReplay= (conditional pin + =syncAtBottom=), =flushRender= (scroll only when =atBottom && !chat.userScrolled=), the =thread= scroll/wheel listeners, and added =startPin=/=releasePin=/=syncAtBottom= plus a =ResizeObserver= on =#thread-inner=.
+- One scroll owner: pin to bottom on open, re-pin on every =#thread-inner= resize (late KaTeX/images), release the moment the user touches/wheels, and never re-scroll on replay end or prefetch adoption once the user has scrolled.
+- Before: =p2-core-probe.js= — wheel-up during replay ended at =scrollTop 1544= (yanked to bottom), =afterReplay.st=1544=, =atBottom=true=.
+- After: =p2-core-trace.js= — same scroll-up ends at =scrollTop 0=, =atBottom=false=, and stays there through 30 samples; =p2-core-verify.js= reports =YANKED NO=.
+
+* Idle chats look busy (typing dots, Stop, progress)
+- DONE.
+- Changed =web/app.js=: added =clearBusyIfIdle=, called from =finishReplay= and =unparkChat=; =refreshSessions= clears a busy open chat when the server row says =idle= and there has been no live stream for ~10 s; =attachWs= records =chat.streamAt=.
+- Before: =p2-core-probe.js= — pids 1977682, 2028110, 2105294 all =busy:true= with typing dots and progress on, while =/api/sessions= said =idle=.
+- After: =p2-core-verify.js= — all six idle chats report ={busy:false,typing:false,progress:false,stop:false}=.
+
+* Park every live session
+- DONE.
+- Changed =web/app.js=: removed =PARK_MAX= (no fixed cap); =parkChat= never evicts by size, =refreshSessions= still drops parked chats whose session is gone, =prefetchAll= keeps prefetching only swipe neighbours and still skips histories over ~1500 messages.
+- Measured with =p2-core-verify.js= cycling six chats twice: round-2 synchronous swaps 12–255 ms and paint 29–334 ms (the 255/334 ms outlier is the 144-item “UI discussion” thread; the other five are 12–92 ms sync). No chat is cold on the second round — the audit’s “back to a chat 4 switches ago: 0.7–0.9 s” case is gone.
+
+* Pager dots draw over text
+- DONE.
+- Changed =web/index.html= (moved =#pager-dots= into =#chat-title-wrap= under the title) and =web/app.css= (=#chat .bar .pager-dots= static, left-aligned, small dots).
+- Screenshot =hermes-chat-idle.png=: dots sit under the title inside the header, no overlap with the first thread line.
+
+* Bell only for blockers
+- DONE.
+- Changed =web/app.js=: added =asksQuestion= and =blocker= (=permission=, or unread and the last reply ends in “?”); =updateChatChrome= counts =blocker= instead of =needsYou= for =#chat-waiting=. Pager dots still tint on =needsYou= (unread replies).
+- Verified =#chat-waiting= hidden with =n=0= on the current sessions (all idle, no questions), matching “unread replies do not count”.
+
+* Context chip: always a %
+- DONE.
+- Changed =web/app.js=: added =ctxWindow= (parses =[1m]=/=Nk= suffixes; opus→1M, sonnet/haiku→200k, deepseek→128k, gpt/gemini/claude/o*→200k) and =usageChipRender= uses =usCtxSize() || ctxWindow(model)= so the stored-transcript estimate is divided by a known window.
+- Before: chip opened as “~234k” and flipped to “~23%”. After (=p2-core-verify.js=): chip is “~23%” from 200 ms onward, never a token count.
+
+* Quick-replies pad
+- DONE.
+- Changed =web/app.js=: =renderPad= builds one =pad-answers= row (7 quick replies, =Esc · stop= prepended only while =chat.busy=) and one =pad-cmds= row from =available_commands=; added the =padExtraActions(pad)= hook (empty, for another worker’s “Attach image”). =web/app.css=: =.pad= is now a column of two horizontally scrolling =pad-row= s.
+- Verified (=p2-core-padbusy.js=): idle pad =pad-answers[7]=, first chip “Yes”, no stop; busy pad =pad-answers[8]=, first chip “Esc · stop”. Screenshots =hermes-pad-idle.png=, =hermes-pad-busy.png=.
+
+* Verification
+- Go: =nix shell nixpkgs#go -c go test ./...= and =go vet ./...= pass; =node --check web/app.js= passes.
+- Screenshots in =~/.hermes/cache/scratch/p2-core-shots/=: =hermes-chat-idle.png=, =hermes-pad-idle.png=, =hermes-pad-busy.png=, =pomegranate-chat-idle.png=, =pomegranate-pad-idle.png=; looked at in both themes, no page errors.
+
+* Unsure
+- =ctxWindow= maps the legacy =opus= shorthand to a 1 M window (matches the observed 234k → 23%); older Opus sessions at 200k would read high, but the live =usage_update= size overwrites it after replay. Unknown model names still fall back to a bare token count rather than a wrong %.
+- The bell’s “question” signal is the last reply ending in “?” (the only per-session signal =/api/sessions= exposes); numbered-option questions whose final paragraph is the options, not the question, will not ring the bell.
