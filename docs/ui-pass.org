@@ -134,6 +134,9 @@ From markup 2026-12-19 12:18 on parag2021-epifilter/card.org.
 ** TODO Annotation storage: org-remark-compatible notes file, so Emacs sees the same highlights
 
 * Parked ideas (not in this pass)
+** Themes from his images (next batch after pass 2)
+His words (2026-12-19): "can I give you a whole bunch of images to make more themes out of in a cheap go model?"
+- Default: he drops images in =~/Dropbox/agent-markup/themes/=; one OpenCode Go worker per image writes a theme block (palette tokens + background art) against the existing theme variables; screenshot montage of all, he picks.
 ** Common org editing on the phone: reorder, promote, demote
 His words (2026-12-19, workflow doc markup): "log that I need some common org editing so I can reorder things like this on mobile".
 - Default: long-press a list item or heading → move up / move down / promote / demote, mirroring =M-up=, =M-down=, =M-left=, =M-right=; once the phone is a window onto the daemon, these call the Emacs commands on the buffer.
@@ -174,6 +177,10 @@ Timings (dev, headless; the phone adds network):
 | Open a report / paper                  | 0.05–0.3 s   | good                                          |
 
 ** Top 5
+*** TODO BUG: Opening a chat lands mid-thread; replay end yanks the scroll again
+- Said (2026-12-19, mid-audit): "One of the worst bugs is that sometimes I have to rescroll when opening a chat? And sometimes all the replays happen and then I am stuck scrolling again".
+- Now: not yet reproduced headless; suspects are the snapshot → live-replay swap (the restored HTML is replaced when =finishReplay= renders), late layout (KaTeX, images, tool-group folds) after the scroll-to-bottom, and prefetch adoption replacing the thread under the finger.
+- Default: one scroll owner per chat open: pin to bottom (or the remembered anchor) until the replay is done and layout settles (ResizeObserver on =#thread-inner=), stop pinning the moment he touches; never reset =scrollTop= on a replay end or adoption if he has scrolled. Reproduce with a puppeteer loop that opens each live chat and logs =scrollTop= vs =scrollHeight= over 3 s.
 *** TODO BUG: Idle chats look busy (typing dots, Stop, progress bar)
 - Now: 3 of 7 idle sessions open with the "• • •" typing row; one also shows the red Stop button and the progress line. =/api/sessions= says idle for all of them; =AcpApp.chat.busy= is true.
 - Why: the multiplex replay of a turn driven from Emacs or Discord has no turn end, so the client stays "busy" forever. The server already handles this (=staleWorkingSecs=), the chat does not. A Stop button on an idle session invites a wrong tap, and the dots make him wait for nothing.
@@ -233,6 +240,12 @@ Timings (dev, headless; the phone adds network):
 *** TODO Quick-replies pad covers half the thread
 - Now: + opens a 6-row grid: Esc · stop, 7 answers, then 13 slash commands (/help, /version, …).
 - Default: one row of answers, one horizontally scrolling row of slash commands (from the agent's =available_commands=); Esc · stop only while busy.
+
+** Chat: image upload
+*** TODO Attach images from the phone
+- Said (2026-12-19): "I would need an image upload feature for that!!" (for making themes from his images; useful in any chat).
+- Now: no way to get a phone image to the vps from the app.
+- Default: + pad gets "Attach image" (Android picker, multiple); =POST /api/upload= saves under =~/Dropbox/agent-markup/uploads/YYYY-MM-DD/= (size cap ~20 MB each, image types only), shows thumbnails above the composer, and on send the message carries the saved paths (=~/Dropbox/…/x.jpg=) so the agent can open them. Same upload reachable from Home's ⋯ for "just put these on the vps".
 
 ** History
 *** TODO BUG: History preview renders long prompts as code
