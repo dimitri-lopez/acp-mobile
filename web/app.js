@@ -3965,9 +3965,6 @@
   function hhRow(it) {
     const r = el('div', 'srow hrow');
     r.setAttribute('role', 'button');
-    r.dataset.id = it.id;
-    const live = hhIsLive(it);
-    r.classList.toggle('is-live', live);
     let line, cls = '';
     if (it.match) line = hhMatchHTML(it.match);
     else {
@@ -3975,8 +3972,7 @@
       line = previewText(text);
       if (it.summary) cls = ' hh-sum';
     }
-    r.innerHTML = '<span class="dot"></span>' +
-      '<div class="body"><div class="t">' + esc(it.title) + '</div>' +
+    r.innerHTML = '<div class="body"><div class="t">' + esc(it.title) + '</div>' +
       '<div class="p">' + hhSrcChip(it) + (it.warn ? '<span class="hh-warn-dot" title="Discord thread active">●</span>' : '') +
       '<span class="hh-line' + cls + '">' + line + '</span></div></div>' +
       '<span class="tm">' + timeAgo(it.lastActive * 1000) + '</span>';

@@ -768,8 +768,6 @@ svg.li { width: 1.15em; height: 1.15em; fill: none; stroke: currentColor; stroke
 }
 .hh-agent + .hh-day { margin-top: 0; }
 .hrow { min-height: 58px; }
-.hrow .dot { display: none; }
-.hrow.is-live .dot { display: block; background: var(--ok); box-shadow: 0 0 8px var(--ok); }
 .hrow .p { display: flex; align-items: center; gap: 6px; }
 .hrow .hh-line { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hrow .tm { font-size: calc(14px * var(--ts)); }
