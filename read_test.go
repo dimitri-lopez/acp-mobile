@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -116,24 +117,51 @@ func posPost(t *testing.T, body string) (int, map[string]interface{}) {
 }
 
 func TestReadPosition(t *testing.T) {
-	papers, _ := readFixture(t)
+	papers, notes := readFixture(t)
 	paper := filepath.Join(papers, "smith2025-x", "paper.org")
-	b, _ := json.Marshal(map[string]interface{}{"path": paper, "heading": "Methods", "line": 9, "fraction": 0.42, "scroll": 0.4, "at": 1000})
+
+	// Papers keep their position in the phone point: stub the daemon.
+	points := map[string]int64{}
+	stubEmacs(t, func(e string) (string, error) {
+		m := elispStr.FindAllStringSubmatch(e, -1)
+		name := m[0][1]
+		outfile := m[len(m)-1][1]
+		switch name {
+		case "dl/phone-visit":
+			file := m[1][1]
+			data, _ := os.ReadFile(file)
+			pt := points[file]
+			b, _ := json.Marshal(map[string]interface{}{"ok": true, "path": file, "text": string(data), "tick": 1, "point": pt})
+			os.WriteFile(outfile, b, 0600)
+		case "dl/phone-set-point":
+			file := m[1][1]
+			var pt int64
+			json.Unmarshal([]byte(tickDigits(e)), &pt)
+			points[file] = pt
+			b, _ := json.Marshal(map[string]interface{}{"ok": true, "point": pt})
+			os.WriteFile(outfile, b, 0600)
+		}
+		return "t", nil
+	})
+
+	// POST with an explicit point: the phone point is set.
+	b, _ := json.Marshal(map[string]interface{}{"path": paper, "point": 100, "fraction": 0.42, "at": 1000})
 	if code, m := posPost(t, string(b)); code != 200 || m["ok"] != true {
 		t.Fatalf("save: %d %v", code, m)
 	}
+	if points[paper] != 100 {
+		t.Fatalf("phone point = %d, want 100", points[paper])
+	}
+	// GET reads the phone point back.
 	rec := httptest.NewRecorder()
 	handleReadPosition(rec, httptest.NewRequest("GET", "/api/read/position?path="+paper, nil))
 	var pos readPosition
 	json.Unmarshal(rec.Body.Bytes(), &pos)
-	if pos.Line != 9 || pos.Heading != "Methods" || pos.Fraction != 0.42 {
+	if pos.Point != 100 || pos.Fraction <= 0 {
 		t.Fatalf("load: %s", rec.Body.String())
 	}
-	// An older write (a stale tab flushing on pagehide) does not win.
-	b, _ = json.Marshal(map[string]interface{}{"path": paper, "line": 2, "fraction": 0.01, "at": 500})
-	if _, m := posPost(t, string(b)); m["stale"] != true {
-		t.Fatalf("stale write accepted: %v", m)
-	}
+
+	// The Read list shows progress from the phone point.
 	items := listReadItems()
 	var s readItem
 	for _, it := range items {
@@ -141,10 +169,11 @@ func TestReadPosition(t *testing.T) {
 			s = it
 		}
 	}
-	if s.Status != "reading" || s.Progress == nil || s.Progress.Heading != "Methods" {
+	if s.Status != "reading" || s.Progress == nil || s.Progress.Fraction <= 0 {
 		t.Fatalf("progress in list: %+v", s)
 	}
-	// Mark done, then unread (which also forgets the position).
+
+	// Mark done, then unread.
 	for _, st := range []string{"done", "unread"} {
 		rec := postJSON(handleReadMark, `{"path":"`+paper+`","status":"`+st+`"}`)
 		if rec.Code != 200 {
@@ -157,8 +186,28 @@ func TestReadPosition(t *testing.T) {
 		}
 	}
 	if _, ok := loadReadState().Positions[paper]; ok {
-		t.Fatal("unread should clear the position")
+		t.Fatal("paper positions must not live in read-state.json")
 	}
+
+	// A non-paper (article) position still uses read-state.json.
+	article := filepath.Join(notes, "art.org")
+	b, _ = json.Marshal(map[string]interface{}{"path": article, "heading": "H", "line": 3, "fraction": 0.5, "at": 1000})
+	if code, m := posPost(t, string(b)); code != 200 {
+		t.Fatalf("article save: %d %v", code, m)
+	}
+	if p, ok := loadReadState().Positions[article]; !ok || p.Heading != "H" {
+		t.Fatalf("article position not stored: %v", p)
+	}
+}
+
+// tickDigits extracts the bare numeric argument from a phone-window call
+// form (the point after the file string).
+func tickDigits(e string) string {
+	m := regexp.MustCompile(`\(list "[^"]*" (\d+)`).FindStringSubmatch(e)
+	if len(m) == 2 {
+		return m[1]
+	}
+	return "0"
 }
 
 func TestShortenAuthors(t *testing.T) {

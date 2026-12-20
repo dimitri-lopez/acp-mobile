@@ -127,7 +127,7 @@
   function applyState(st) {
     st = st || { view: 'dash' };
     rememberState(st);
-    if (state.view === 'edit') rdFlush();
+    if (state.view === 'edit') { rdFlush(); if (edit.dirty) flushEdits(); }
     if (st.view !== 'chat' && chat.pid) disconnectChat();
     if (st.view === 'chat' && st.pid) {
       if (chat.pid !== st.pid) openChat(st.pid);
@@ -218,6 +218,9 @@
     markup: '<path d="M12 21s-6-5.6-6-11a6 6 0 0 1 12 0c0 5.4-6 11-6 11z"/><path d="M10 10h4"/>',
     export: '<path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/><path d="M12 11v6"/><path d="m9 14 3 3 3-3"/>',
     fold: '<path d="m7 9 5 5 5-5"/>',
+    keys: '<rect x="3" y="6" width="18" height="12" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M7 10h.01M11 10h.01M15 10h.01M8 14h8" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>',
+    up: '<path d="m6 15 6-6 6 6"/>',
+    left: '<path d="m15 18-6-6 6-6"/>',
   };
   const GLYPH_ICON = { '✎': 'edit', '✐': 'edit', '⧉': 'copy', '❏': 'copy', '↗': 'ext', '✕': 'x', 'ⓘ': 'info', '✓': 'check',
     '↻': 'refresh', '↺': 'refresh', '⚑': 'flag', '⌕': 'search', '☰': 'list', '▤': 'file', '›': 'right', '▸': 'right', '▾': 'down',
@@ -2327,6 +2330,7 @@
     } });
     rows.push({ ico: '▤', label: 'Browse files', sub: shortPath(chat.cwd), act: () => openFiles(chat.cwd) });
     rows.push({ ico: '❏', label: 'Reports', act: () => navigate({ view: 'reports' }) });
+    rows.push({ ico: 'keys', label: 'Commands', act: () => openCommands() });
     rows.push({ ico: '+', label: 'New agent here', sub: shortPath(chat.cwd), act: () => openNewAgent(chat.cwd) });
     rows.push({ ico: '✎', label: 'Rename session', act: renameChat });
     rows.push({ ico: 'inbox', label: 'Quick capture', act: openCapture });
@@ -2342,6 +2346,149 @@
   }
   $('chat-menu').addEventListener('click', chatMenu);
   $('chat-back').addEventListener('click', () => history.back());
+
+  // ------------------------------------------------------------- commands
+  // The Emacs command allowlist (m1-emacs T12): an M-x style sheet over
+  // GET /api/commands and POST /api/command. Hidden commands are the app's
+  // own plumbing and never listed; the sheet shows every visible command
+  // grouped by group. Simple arguments are prompted inline (string/number
+  // fields, choice chips, a file field with a ~/ placeholder). The returned
+  // value shows in a toast; errors toast too.
+  const cmd = { list: null, filter: '' };
+  async function cmdList(force) {
+    if (!cmd.list || force) {
+      const j = await api('api/commands', undefined, 'GET');
+      cmd.list = (j.commands || []).filter(c => !c.hidden);
+    }
+    return cmd.list;
+  }
+  function cmdGroups() {
+    const out = new Map();
+    for (const c of cmd.list) {
+      const g = c.group || 'Other';
+      if (!out.has(g)) out.set(g, []);
+      out.get(g).push(c);
+    }
+    return out;
+  }
+  function cmdRow(c) {
+    const b = el('button', 'row cmd-row');
+    b.innerHTML = '<span class="ico">' + icoHTML('keys') + '</span><span class="lbl">' + esc(c.label || c.name) +
+      '<small>' + esc(c.name) + '</small></span>' +
+      (c.args && c.args.length ? '<span class="val">' + esc(c.args.map(a => a.name).join(', ')) + '</span>' : '');
+    b.addEventListener('click', () => {
+      if (c.args && c.args.length) renderCommandArgs(c);
+      else runCommand(c, []);
+    });
+    return b;
+  }
+  function renderCommands() {
+    const list = $('commands-list');
+    list.textContent = '';
+    const q = cmd.filter.trim().toLowerCase();
+    const groups = cmdGroups();
+    const keys = [...groups.keys()].sort();
+    let shown = 0;
+    for (const g of keys) {
+      const items = groups.get(g).filter(c => !q || (c.label || c.name).toLowerCase().includes(q) || c.name.toLowerCase().includes(q));
+      if (!items.length) continue;
+      shown += items.length;
+      list.appendChild(el('div', 'section-h', esc(g)));
+      for (const c of items) list.appendChild(cmdRow(c));
+    }
+    if (!shown) list.appendChild(el('div', 'empty', q ? 'No commands match' : 'No commands (is Emacs running?)'));
+  }
+  async function openCommands() {
+    closeSheetNow();
+    try {
+      await cmdList();
+      renderCommands();
+      $('commands-hint').textContent = cmd.list.length + ' commands';
+      openSheet('sheet-commands');
+      setTimeout(() => $('commands-filter').focus(), 80);
+    } catch (e) { toast('Commands: ' + e.message, true); }
+  }
+  $('commands-filter').addEventListener('input', () => { cmd.filter = $('commands-filter').value; renderCommands(); });
+  // The gear sheet (Home ⋯) and chat ⋯ both offer Commands.
+  $('ap-commands').addEventListener('click', () => { closeSheetNow(); openCommands(); });
+
+  // Inline argument form for a command: one field per declared arg.
+  function argField(a, c) {
+    const wrap = el('label', 'field cmd-arg');
+    wrap.innerHTML = '<span>' + esc(a.name) + '</span>';
+    if (a.type === 'choice') {
+      const chips = el('div', 'chips');
+      (c.choices || []).forEach(ch => {
+        const b = el('button', 'chip'); b.type = 'button';
+        b.textContent = ch;
+        b.addEventListener('click', () => chips.querySelectorAll('.on').forEach(x => x.classList.remove('on')) || b.classList.add('on'));
+        chips.appendChild(b);
+      });
+      wrap.appendChild(chips);
+      return wrap;
+    }
+    const inp = document.createElement('input');
+    inp.type = a.type === 'number' ? 'text' : 'text';
+    inp.autocapitalize = 'off'; inp.autocorrect = 'off'; inp.spellcheck = false;
+    inp.inputMode = a.type === 'number' ? 'decimal' : 'text';
+    if (a.type === 'file') { inp.placeholder = '~/'; inp.value = '~/'; }
+    else if (a.type === 'number') inp.placeholder = '0';
+    wrap.appendChild(inp);
+    return wrap;
+  }
+  function renderCommandArgs(c) {
+    const list = $('commands-list');
+    list.textContent = '';
+    list.appendChild(el('div', 'section-h', esc(c.label || c.name)));
+    const form = el('div', 'cmd-form');
+    for (const a of c.args || []) form.appendChild(argField(a, c));
+    const row = el('div', 'sheet-actions');
+    const back = el('button', 'btn ghost', 'Back'); back.type = 'button';
+    back.addEventListener('click', renderCommands);
+    const run = el('button', 'btn primary', 'Run'); run.type = 'button';
+    run.addEventListener('click', () => submitCommand(c));
+    row.appendChild(back); row.appendChild(run);
+    form.appendChild(row);
+    list.appendChild(form);
+    const first = list.querySelector('input, .chips .chip');
+    if (first) setTimeout(() => first.focus(), 60);
+  }
+  function submitCommand(c) {
+    const args = [];
+    for (const a of c.args || []) {
+      const wrap = [...$('commands-list').querySelectorAll('.cmd-arg')].find(w => w.querySelector(':scope > span').textContent === a.name);
+      if (!wrap) { toast('Missing argument: ' + a.name, true); return; }
+      if (a.type === 'choice') {
+        const on = wrap.querySelector('.chip.on');
+        if (!on) { toast('Pick ' + a.name, true); return; }
+        args.push(on.textContent);
+        continue;
+      }
+      const v = wrap.querySelector('input').value;
+      if (a.type === 'number') {
+        if (!/^-?[0-9]+(\.[0-9]+)?$/.test(v.trim())) { toast(a.name + ': enter a number', true); return; }
+        args.push(parseFloat(v.trim()));
+      } else {
+        args.push(v);
+      }
+    }
+    runCommand(c, args);
+  }
+  async function runCommand(c, args) {
+    const btn = $('commands-list').querySelector('.btn.primary');
+    if (btn) btn.disabled = true;
+    try {
+      const j = await api('api/command', { name: c.name, args });
+      if (j.error) toast(j.error, true);
+      else if (j.started) toast('Started: ' + (c.label || c.name));
+      else toast(j.value != null ? String(j.value) : (c.label || c.name) + ' done');
+      if (!(c.args && c.args.length) || !btn) closeSheet();
+      else renderCommands();
+    } catch (e) {
+      toast(e.message, true);
+      if (btn) { btn.disabled = false; }
+    }
+  }
 
   // ------------------------------------------------------------- capture
 
@@ -2693,12 +2840,19 @@
 
 
   // ------------------------------------------------------------- editor
-  // CodeMirror (lazy-loaded bundle) over /api/doc. Saving goes through the
-  // Emacs daemon with the version the text was loaded at; a 409 opens the
-  // conflict sheet. Unsaved text is mirrored to localStorage so a reload or
-  // a killed tab doesn't lose it.
+  // CodeMirror (lazy-loaded bundle) over /api/doc. The doc is the Emacs
+  // buffer: GET visits it (unsaved edits + the phone's point), and typing
+  // sends [from,to,text] change ranges (code points) against the buffer's
+  // tick, debounced. A stale tick conflicts and re-applies on top.
 
-  const edit = { path: null, real: null, version: null, saved: '', cm: null, dirty: false, saving: false, conflict: null };
+  const edit = {
+    path: null, real: null, cm: null, dirty: false, saving: false, conflict: null,
+    tick: 0, point: 0, savedText: '', readOnly: false, fallback: false,
+    reading: false, pair: null, name: '', title: '', openedMs: 0, suppress: false,
+  };
+  // Timers: saveTimer debounces edits (~600 ms), pointTimer debounces the
+  // phone point (~800 ms) on scroll/caret moves.
+  let saveTimer, pointTimer;
   let editorLib = null;
   // The bundle URL carries the server's content-hash stamp (?v=…), so a
   // phone that cached an old copy (service worker or HTTP cache) fetches
@@ -3062,7 +3216,62 @@
     if (IMG_RE.test(abs)) { window.open('api/file?path=' + encodeURIComponent(abs), '_blank', 'noopener'); return; }
     toast('Cannot open ' + abs.split('/').pop() + ' here');
   }
-  const draftKey = p => 'acp-draft:' + p;
+  // --- code point <-> UTF-16 offsets (Emacs positions are code points) ---
+  // Fast path: no surrogate pairs, so the two indices coincide.
+  const cpToU16 = (text, n) => {
+    if (!/[\uD800-\uDBFF]/.test(text)) return Math.max(0, Math.min(n, text.length));
+    let u16 = 0, cp = 0;
+    while (cp < n && u16 < text.length) { u16 += text.charCodeAt(u16) >= 0xD800 && text.charCodeAt(u16) <= 0xDBFF ? 2 : 1; cp++; }
+    return u16;
+  };
+  const u16ToCp = (text, n) => {
+    if (!/[\uD800-\uDBFF]/.test(text)) return Math.max(0, Math.min(n, text.length));
+    let cp = 0;
+    for (let i = 0; i < n && i < text.length; ) { i += text.charCodeAt(i) >= 0xD800 && text.charCodeAt(i) <= 0xDBFF ? 2 : 1; cp++; }
+    return cp;
+  };
+  // cpDiff returns the single [from, to, inserted] edit (code points) that
+  // turns `base` into `other`, or null when they are equal. A common prefix
+  // and suffix are trimmed so a keystroke is one tiny edit.
+  function cpDiff(base, other) {
+    if (base === other) return null;
+    if (!/[\uD800-\uDBFF]/.test(base) && !/[\uD800-\uDBFF]/.test(other)) {
+      let p = 0;
+      const max = Math.min(base.length, other.length);
+      while (p < max && base[p] === other[p]) p++;
+      let s = 0;
+      const smax = Math.min(base.length - p, other.length - p);
+      while (s < smax && base[base.length - 1 - s] === other[other.length - 1 - s]) s++;
+      return [p, base.length - s, other.slice(p, other.length - s)];
+    }
+    // Astral text: operate on code point arrays (rare).
+    const b = [...base], o = [...other];
+    let p = 0;
+    while (p < b.length && p < o.length && b[p] === o[p]) p++;
+    let sb = b.length, so = o.length;
+    while (sb > p && so > p && b[sb - 1] === o[so - 1]) { sb--; so--; }
+    return [p, sb, o.slice(p, so).join('')];
+  }
+  // 3-way merge of a single phone edit over Emacs's newer buffer text.
+  // base → mine is the phone's edit; base → theirs is Emacs's change since
+  // the tick. Returns {merged, clean}: clean=false means "keep Emacs text".
+  function mergeEdits(base, mine, theirs) {
+    const me = cpDiff(base, mine);
+    if (!me) return { merged: theirs, clean: true };
+    const te = cpDiff(base, theirs);
+    if (!te) return { merged: mine, clean: true };
+    const [mf, mt, mIns] = me;
+    const [tf, tt] = te;
+    if (tt <= mf || mt <= tf) {
+      // Disjoint: both apply; shift the phone edit past Emacs's change.
+      let mf2 = mf, mt2 = mt;
+      if (tf <= mf) { const d = te[2].length - (tt - tf); mf2 += d; mt2 += d; }
+      const theirsCp = [...theirs];
+      const merged = [...theirsCp.slice(0, mf2), ...mIns, ...theirsCp.slice(mt2)].join('');
+      return { merged, clean: true };
+    }
+    return { merged: null, clean: false };
+  }
 
   function editMsg(text, isErr) {
     const host = $('edit-host');
@@ -3148,33 +3357,34 @@
     };
   }
 
-  let draftTimer, dirtyTimer;
   function onEditChange() {
+    if (edit.suppress) return;
     if (!edit.dirty) setDirty(true);
-    clearTimeout(dirtyTimer);
-    dirtyTimer = setTimeout(() => {
-      if (!edit.cm) return;
-      const text = edit.cm.getText();
-      const clean = text.length === edit.saved.length && text === edit.saved;
-      if (clean !== !edit.dirty) setDirty(!clean);
-      clearTimeout(draftTimer);
-      draftTimer = setTimeout(() => {
-        try {
-          if (clean) localStorage.removeItem(draftKey(edit.real));
-          else localStorage.setItem(draftKey(edit.real), JSON.stringify({ version: edit.version, text, t: Date.now() }));
-        } catch (_) { /* quota: the draft is best effort */ }
-      }, 600);
-    }, 250);
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(() => flushEdits(), 600);
+  }
+
+  // Send the phone's caret (as code points) to Emacs, debounced. The point
+  // goes through /api/read/position, which for papers is the phone point.
+  function schedulePoint() {
+    if (edit.readOnly || !edit.real || edit.fallback || !edit.cm || !edit.cm.view) return;
+    clearTimeout(pointTimer);
+    pointTimer = setTimeout(() => {
+      const v = edit.cm.view, text = v.state.doc.toString();
+      const p = u16ToCp(text, v.state.selection.main.head);
+      const len = u16ToCp(text, text.length);
+      api('api/read/position', { path: edit.real, point: p, fraction: len ? p / len : 0, at: Date.now() }).catch(() => { });
+    }, 800);
   }
 
   async function loadEdit(path, anchor, st) {
-    rdFlush();
     if (edit.dirty && edit.path !== path && !confirm('Discard unsaved edits to ' + (edit.path || '').split('/').pop() + '?')) {
       history.replaceState({ view: 'edit', path: edit.path }, '');
       return;
     }
-    edit.path = path; edit.real = null; edit.version = null; edit.saved = ''; edit.readOnly = false;
-    edit.reading = false; edit.pair = null; edit.dirty = false;
+    edit.path = path; edit.real = null; edit.tick = 0; edit.point = 0; edit.savedText = '';
+    edit.readOnly = false; edit.fallback = false; edit.reading = false; edit.pair = null; edit.dirty = false;
+    clearTimeout(saveTimer); clearTimeout(pointTimer);
     editNotice('');
     $('edit').classList.remove('bar-hidden');
     edit.cm = null;
@@ -3194,15 +3404,17 @@
       return;
     }
     if (edit.path !== path) return;
-    edit.real = r.path; edit.version = r.version; edit.saved = r.text;
-    edit.readOnly = r.writable === false;
+    edit.real = r.path; edit.tick = r.tick || 0; edit.point = r.point || 0; edit.savedText = r.text;
+    edit.readOnly = r.writable === false || !!r.readOnly || !!r.fallback;
+    edit.fallback = !!r.fallback;
+    if (edit.fallback) toast('Emacs not answering — opened read-only', true);
     const title = docTitle(r.text);
     if (title) { edit.title = title; document.title = title; }
     $('edit-host').textContent = '';
     rdHideResume();
     const cmOpts = {
       doc: r.text, path: r.path, readOnly: edit.readOnly,
-      onChange: onEditChange, onSave: saveEdit, onLink: onEditLink, resolveImage: editImageUrl,
+      onChange: onEditChange, onSave: flushEdits, onLink: onEditLink, resolveImage: editImageUrl,
       onAbout: openAbout,
       paper: !!(st && st.read),
     };
@@ -3224,64 +3436,157 @@
     rdSetMode(st || { read: edit.reading, pair: edit.pair });
     rdOpened(r.path, anchor);
     attachEditAutoHide(cm);
+    bindPointSync(cm);
+    bindOrgActions(cm);
     loadRemarks(r.path);
     syncAskFab();
     if (anchor) requestAnimationFrame(() => jumpEdit(anchor));
-    let draft = null;
-    try { draft = JSON.parse(localStorage.getItem(draftKey(r.path)) || 'null'); } catch (_) { }
-    if (draft && typeof draft.text === 'string' && draft.text !== r.text) {
-      if (draft.version === r.version) {
-        edit.cm.setText(draft.text, r.path);
-        setDirty(true);
-        toast('Restored unsaved draft');
-      } else {
-        showConflict({ error: 'Your unsaved draft is from an older version of this file.', reason: 'draft', text: r.text, version: r.version }, draft.text);
-      }
+    else if (edit.point > 0 && edit.cm && edit.cm.view) {
+      // Caret and scroll come from Emacs: put the caret at the phone's point
+      // and scroll that line near the top third.
+      const pos = cpToU16(r.text, edit.point);
+      requestAnimationFrame(() => { scrollToPoint(pos); });
     }
   }
 
-  // Re-entering a clean editor: reload only if the file changed meanwhile,
-  // so scroll position and undo history survive a trip to the viewer.
+  // Place the caret at a UTF-16 pos and scroll its line near the top third.
+  function scrollToPoint(pos) {
+    const cm = edit.cm;
+    if (!cm || !cm.view) return;
+    const v = cm.view;
+    const clamped = Math.max(0, Math.min(pos, v.state.doc.length));
+    v.dispatch({ selection: { anchor: clamped } });
+    const line = v.state.doc.lineAt(clamped);
+    const blk = v.lineBlockAt(line.from);
+    if (blk) {
+      const sc = v.scrollDOM;
+      const top = blk.top - v.documentTop;
+      sc.scrollTop = Math.max(0, top - sc.clientHeight / 3);
+    }
+  }
+
+  // The phone point follows caret moves (debounced ~800 ms); scroll moves
+  // send the point through the existing rdSave path (see rdMeasure/rdOpened).
+  function bindPointSync(cm) {
+    const v = cm.view;
+    if (!v) return;
+    v.dom.addEventListener('pointerup', schedulePoint, true);
+    v.dom.addEventListener('keyup', schedulePoint, true);
+  }
+
+  // --- org structure editing (m1-emacs T46) ---
+  // A long press on a heading or list-item line (in reading mode) opens a
+  // compact Up · Down · Promote · Demote sheet. Each runs dl/phone-org and the
+  // returned buffer state replaces the doc, keeping scroll and the caret on
+  // the moved item. Built as a row list so more heading actions can be added.
+  const orgAct = { pos: 0 };
+  function isOrgStructLine(text) {
+    if (/^\*+[ \t]/.test(text)) return true; // heading
+    return /^[ \t]+(?:[-+]|\d+[.)]|[a-zA-Z][.)])[ \t]/.test(text); // plain-list item
+  }
+  function openOrgActions(lineFrom) {
+    if (!edit.cm || !edit.real) return;
+    orgAct.pos = u16ToCp(edit.cm.view.state.doc.toString(), lineFrom);
+    menuRows((edit.title || edit.name || 'Document'), [
+      { ico: 'up', label: 'Up', act: () => runOrgAction('up') },
+      { ico: 'down', label: 'Down', act: () => runOrgAction('down') },
+      { ico: 'left', label: 'Promote', act: () => runOrgAction('left') },
+      { ico: 'right', label: 'Demote', act: () => runOrgAction('right') },
+    ]);
+  }
+  async function runOrgAction(dir) {
+    if (!edit.cm || !edit.real) return;
+    const file = edit.real, pos = orgAct.pos;
+    const t0 = performance.now();
+    try {
+      const j = await api('api/command', { name: 'dl/phone-org', args: [file, pos, dir] });
+      if (!j || j.error) { toast((j && j.error) || 'Move failed', true); return; }
+      if (j.text != null && edit.cm && edit.real === j.path) {
+        const v = edit.cm.view;
+        edit.suppress = true;
+        try {
+          if (v.state.doc.toString() !== j.text) {
+            v.dispatch({ changes: { from: 0, to: v.state.doc.length, insert: j.text } });
+          }
+        } finally { edit.suppress = false; }
+        edit.savedText = j.text; edit.tick = j.tick || edit.tick; edit.point = j.point || 0;
+        setDirty(false);
+        const ms = Math.round(performance.now() - t0);
+        requestAnimationFrame(() => scrollToPoint(cpToU16(j.text, j.point || 0)));
+        if (ms > 300) toast('Moved (' + ms + ' ms)');
+      }
+    } catch (e) { toast('Move failed: ' + e.message, true); }
+  }
+  function bindOrgActions(cm) {
+    const v = cm.view;
+    if (!v) return;
+    const dom = v.dom;
+    let lp = null, x0 = 0, y0 = 0;
+    dom.addEventListener('pointerdown', e => {
+      if (e.button != null && e.button !== 0) return;
+      x0 = e.clientX; y0 = e.clientY;
+      clearTimeout(lp);
+      lp = setTimeout(() => {
+        const pos = v.posAtCoords({ x: x0, y: y0 });
+        if (pos == null) return;
+        const line = v.state.doc.lineAt(pos);
+        // Reading mode only: an editing-mode long press selects text instead.
+        if (!(edit.reading || edit.readOnly)) return;
+        if (isOrgStructLine(line.text)) { if (navigator.vibrate) navigator.vibrate(10); openOrgActions(line.from); }
+      }, 480);
+    });
+    dom.addEventListener('pointermove', e => { if (Math.abs(e.clientX - x0) + Math.abs(e.clientY - y0) > 12) clearTimeout(lp); });
+    for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) dom.addEventListener(ev, () => clearTimeout(lp));
+    dom.addEventListener('contextmenu', e => { if (edit.reading || edit.readOnly) e.preventDefault(); });
+  }
+
+  // Re-entering a clean editor: reload only if the buffer changed meanwhile
+  // (its tick moved), so scroll and undo history survive a trip to the viewer.
   async function refreshEditIfChanged() {
     if (!edit.cm || !edit.real || edit.dirty || edit.saving) return;
     try {
       const r = await api('api/doc?path=' + encodeURIComponent(edit.real), undefined, 'GET');
-      if (r.version !== edit.version && !edit.dirty && edit.real === r.path) {
-        edit.version = r.version; edit.saved = r.text;
+      if (r.tick !== edit.tick && !edit.dirty && edit.real === r.path && !r.fallback) {
+        edit.tick = r.tick; edit.point = r.point; edit.savedText = r.text;
         edit.cm.setText(r.text, r.path);
         setDirty(false);
-        toast('Reloaded: file changed');
+        toast('Reloaded: changed in Emacs');
       }
     } catch (_) { }
   }
 
-  async function saveEdit() {
-    if (!edit.cm || !edit.real || edit.saving) return;
+  // Apply the phone's pending edit (a diff from the last server text) to the
+  // buffer, sending it as code-point change ranges against the current tick.
+  async function flushEdits() {
+    if (!edit.cm || !edit.real || edit.saving || edit.readOnly || edit.fallback) return;
+    clearTimeout(saveTimer);
     const text = edit.cm.getText();
+    if (text === edit.savedText) { setDirty(false); return; }
+    const diff = cpDiff(edit.savedText, text);
+    if (!diff) { setDirty(false); return; }
     edit.saving = true;
     $('edit-save').disabled = true;
     $('edit-save').classList.add('busy');
-    $('edit-save').textContent = 'Saving…';
     try {
+      const v = edit.cm.view;
+      const pos = u16ToCp(v.state.doc.toString(), v.state.selection.main.head);
       const res = await fetch('api/doc', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ path: edit.real, text, version: edit.version }),
+        body: JSON.stringify({ path: edit.real, tick: edit.tick, edits: [diff], pos }),
+        keepalive: true,
       });
       let j = {};
       try { j = await res.json(); } catch (_) { j = { error: res.statusText }; }
-      if (res.status === 409) { showConflict(j, text); return; }
+      if (res.status === 409) { handleConflict(j, text); return; }
       if (!res.ok) throw new Error(j.error || ('HTTP ' + res.status));
-      edit.version = j.version;
-      edit.saved = j.text !== undefined ? j.text : text;
+      edit.tick = j.tick; edit.point = j.point; edit.savedText = j.text !== undefined ? j.text : text;
       if (j.text !== undefined && edit.cm.getText() === text) {
-        // Emacs' save hooks changed the text: show what is on disk.
+        // Emacs' save hooks changed the text: show what is in the buffer.
         const v = edit.cm.view;
         v.dispatch({ changes: { from: 0, to: v.state.doc.length, insert: j.text } });
       }
       const now = edit.cm.getText();
-      setDirty(now !== edit.saved);
-      if (!edit.dirty) try { localStorage.removeItem(draftKey(edit.real)); } catch (_) { }
-      toast('Saved');
+      setDirty(now !== edit.savedText);
     } catch (e) {
       toast('Save failed: ' + e.message, true);
     } finally {
@@ -3292,35 +3597,54 @@
     }
   }
 
+  // A stale tick: reload the buffer state and re-apply the phone's edit on
+  // top. When the ranges no longer apply cleanly, keep Emacs' text and offer
+  // the phone's text as a one-tap draft.
+  function handleConflict(j, mine) {
+    const merged = mergeEdits(edit.savedText, mine, j.text || '');
+    if (merged.clean) {
+      edit.tick = j.tick; edit.point = j.point; edit.savedText = merged.merged;
+      const v = edit.cm.view;
+      v.dispatch({ changes: { from: 0, to: v.state.doc.length, insert: merged.merged } });
+      setDirty(false);
+      toast('Merged: changed in Emacs');
+      return;
+    }
+    edit.conflict = { text: j.text, mine };
+    $('conflict-title').textContent = 'Changed in Emacs';
+    $('conflict-msg').textContent = 'Your last edit was kept as a draft — one tap restores it.';
+    openSheet('sheet-conflict');
+  }
+
   function showConflict(j, mine) {
-    edit.conflict = { text: j.text, version: j.version, mine, reason: j.reason };
-    const emacs = j.reason === 'emacs-modified';
-    $('conflict-title').textContent = emacs ? 'Unsaved in Emacs' : j.reason === 'draft' ? 'Old draft' : 'Changed elsewhere';
-    $('conflict-msg').textContent = emacs
-      ? 'The file has unsaved edits in an Emacs buffer. Save or revert it there, then retry, or reload what is on disk.'
-      : j.reason === 'draft' ? j.error : 'The file changed since you opened it.';
-    $('conflict-overwrite').firstChild.textContent = emacs ? 'Retry ' : 'Overwrite ';
+    edit.conflict = { text: j.text, mine };
+    // Keep Emacs' text; the phone's text is one tap away as a draft.
+    if (edit.cm && edit.cm.view) {
+      const v = edit.cm.view;
+      v.dispatch({ changes: { from: 0, to: v.state.doc.length, insert: j.text || '' } });
+    }
+    edit.savedText = j.text || '';
+    edit.tick = j.tick || edit.tick;
+    edit.point = j.point || edit.point;
+    setDirty(false);
+    $('conflict-title').textContent = 'Changed in Emacs';
+    $('conflict-msg').textContent = 'Your last edit was kept as a draft — one tap restores it.';
     openSheet('sheet-conflict');
   }
 
   $('conflict-reload').addEventListener('click', () => {
-    const c = edit.conflict;
-    if (!c || !edit.cm) return closeSheet();
-    edit.version = c.version; edit.saved = c.text;
-    edit.cm.setText(c.text, edit.real);
-    setDirty(false);
-    try { localStorage.removeItem(draftKey(edit.real)); } catch (_) { }
+    // Keep Emacs' text (already shown); just dismiss.
+    edit.conflict = null;
     closeSheet();
-    toast('Reloaded');
   });
   $('conflict-overwrite').addEventListener('click', () => {
     const c = edit.conflict;
     if (!c || !edit.cm) return closeSheet();
-    if (edit.cm.getText() !== c.mine) edit.cm.setText(c.mine, edit.real);
-    if (c.reason !== 'emacs-modified') edit.version = c.version;
+    edit.conflict = null;
+    edit.cm.setText(c.mine, edit.real);
     setDirty(true);
     closeSheet();
-    saveEdit();
+    flushEdits();
   });
   $('conflict-copy').addEventListener('click', () => {
     const c = edit.conflict;
@@ -3328,9 +3652,9 @@
     navigator.clipboard.writeText(c.mine).then(() => toast('Copied my text'), () => toast('Copy failed', true));
   });
 
-  $('edit-save').addEventListener('click', saveEdit);
+  $('edit-save').addEventListener('click', flushEdits);
   $('edit-back').addEventListener('click', () => {
-    if (edit.dirty && !confirm('Leave with unsaved edits? They stay as a draft on this phone.')) return;
+    if (edit.dirty) flushEdits();
     history.back();
   });
   $('edit-more').addEventListener('click', () => {
@@ -3536,7 +3860,7 @@
     if (bot.to >= doc.length - 1) fraction = 1;
     let heading = '';
     for (const hd of cm.headings()) { if (hd.line <= line) heading = hd.title.trim(); else break; }
-    return { path: edit.real, heading, line, fraction, scroll: sc.scrollTop / Math.max(1, sc.scrollHeight), offset: Math.round(h - blk.top), at: Date.now() };
+    return { path: edit.real, heading, line, fraction, point: u16ToCp(doc.toString(), blk.from), scroll: sc.scrollTop / Math.max(1, sc.scrollHeight), offset: Math.round(h - blk.top), at: Date.now() };
   }
 
   function rdSave(beacon) {
@@ -3553,8 +3877,8 @@
     rp.pending = fetch('api/read/position', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body, keepalive: true }).catch(() => { });
   }
   function rdFlush(beacon) { if (rp.timer || beacon) rdSave(beacon); }
-  window.addEventListener('pagehide', () => rdFlush(true));
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && state.view === 'edit') rdFlush(true); });
+  window.addEventListener('pagehide', () => { rdFlush(true); if (edit.dirty) flushEdits(); });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && state.view === 'edit') { rdFlush(true); flushEdits(); } });
 
   // Scroll so `line` sits `offset` px above the viewport top. CodeMirror
   // estimates the height of unmeasured lines, so re-correct a few frames
@@ -3579,7 +3903,7 @@
   function rdOpened(real, anchor) {
     clearTimeout(rp.timer);
     rp.path = real; rp.armed = false; rp.userMoved = false; rp.lastSent = ''; rp.timer = null;
-    const tok = ++rp.tok, cm = edit.cm;
+    const cm = edit.cm;
     if (!cm || !cm.view) return;
     const sc = cm.view.scrollDOM;
     const arm = () => { rp.armed = true; rp.userMoved = true; };
@@ -3589,32 +3913,8 @@
       clearTimeout(rp.timer);
       rp.timer = setTimeout(() => rdSave(), 2000);
     }, { passive: true });
-    if (anchor) return; // a link to a heading wins over the saved position
-    let local = null;
-    try { local = JSON.parse(localStorage.getItem(RP_LS + real) || 'null'); } catch (_) { }
-    let restored = null;
-    const apply = p => {
-      if (!p || !(p.line > 1 || p.offset > 40) || edit.cm !== cm || rp.userMoved) return;
-      restored = p;
-      requestAnimationFrame(() => rdScrollTo(p.line, p.offset));
-      rdShowResume(p);
-      // Figures and math above/at the target change heights as they load:
-      // re-correct once they do, until the reader scrolls.
-      const host = $('edit-host'), t0 = Date.now();
-      const onImg = () => {
-        if (rp.userMoved || edit.cm !== cm || Date.now() - t0 > 8000) { host.removeEventListener('load', onImg, true); return; }
-        clearTimeout(rp.imgT);
-        rp.imgT = setTimeout(() => rdScrollTo(restored.line, restored.offset), 120);
-      };
-      host.addEventListener('load', onImg, true);
-    };
-    apply(local);
-    api('api/read/position?path=' + encodeURIComponent(real), undefined, 'GET').then(srv => {
-      if (tok !== rp.tok || !srv || !srv.line) return;
-      if (local && local.at >= srv.at) return;
-      try { localStorage.setItem(RP_LS + real, JSON.stringify(srv)); } catch (_) { }
-      if (!restored || restored.line !== srv.line) apply(srv);
-    }).catch(() => { });
+    // The phone point (from GET /api/doc) already scrolled the view in
+    // loadEdit; there is no separate position store to restore from.
   }
 
   let resumeT;
@@ -4830,7 +5130,7 @@
   measureComposer();
 
   // Exposed for tests and debugging.
-  window.AcpApp = { chat, handle, finishReplay, sessions: () => sessions, refreshSessions, openDoc, openCapture, openWaiting, navigate, setQuote, openEdit, edit,
+  window.AcpApp = { chat, handle, finishReplay, sessions: () => sessions, refreshSessions, openDoc, openCapture, openWaiting, navigate, setQuote, openEdit, edit, openCommands,
     // Mark up (markup.js) reaches the app through these.
     api, toast, esc, openSheet, closeSheet, closeSheetNow, sessionName, sessionMeta, timeAgo, state, apGet };
 })();

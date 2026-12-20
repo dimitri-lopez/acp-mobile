@@ -259,6 +259,8 @@ func main() {
 	mux.HandleFunc("/api/remark", handleRemark)
 	mux.HandleFunc("/api/debug/db", handleDBStats)
 	mux.HandleFunc("/api/capture", handleCapture)
+	mux.HandleFunc("/api/commands", handleCommands)
+	mux.HandleFunc("/api/command", handleCommand)
 	mux.HandleFunc("/api/reports", handleReports)
 	mux.HandleFunc("/api/org", handleOrg)
 	mux.HandleFunc("/api/doc", handleDoc)
@@ -431,6 +433,14 @@ func main() {
 	// its replay costs ~0.6 s, so /api/sessions serves the last scan from
 	// memory and the refresher re-probes on socket mtime changes.
 	startSessionsCache()
+
+	// Keep the Emacs command allowlist warm: a command added in Doom shows
+	// up on the phone after the next 60 s refresh, with no app change.
+	startCommandsCache()
+
+	// Move any paper reading positions from the old read-state.json store
+	// into the phone point (once); a down daemon leaves them for next start.
+	go migrateReadPositions()
 
 	// Listen on localhost
 	go func() {

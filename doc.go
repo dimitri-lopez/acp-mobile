@@ -1,10 +1,8 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"log"
@@ -15,26 +13,36 @@ import (
 	"time"
 )
 
-// --- Editor: read a doc with a version, save it through the Emacs daemon ---
+// --- Editor: the phone reads and writes through the Emacs buffer ---
 //
-// GET  /api/doc?path=P            → {path, text, version, mtime}
-// POST /api/doc {path,text,version} → {path, version, mtime[, text]}
+// GET  /api/doc?path=P             → {path, text, tick, point, writable}
+// POST /api/doc {path,tick,edits,pos} → {path, text, tick, point, saved}
 //
-// version is the sha256 of the file bytes. A save is refused with 409 when
-// the file on disk no longer matches the version the editor started from,
-// or when the file's Emacs buffer has unsaved edits; the 409 body carries
-// the current text and version so the UI can offer reload/overwrite.
-// Saving goes through Emacs (visit, replace buffer contents, save-buffer) so
-// the user's open buffer, undo history and save hooks stay coherent.
+// The document is the Emacs buffer, unsaved edits included, at the phone's
+// own point. GET visits with dl/phone-visit; POST applies a list of
+// [from,to,text] change ranges (code points) with dl/phone-edits against the
+// buffer's change tick. A stale tick returns 409 with the current buffer
+// state so the phone can reload and re-apply. When the daemon lacks the API
+// or does not answer, GET falls back to a read-only disk read.
 
 const maxDocBytes = 4 << 20
 
-// maxDocRequestBytes bounds the POST body (JSON-escaped text plus framing).
+// maxDocRequestBytes bounds the POST body (JSON-escaped edits plus framing).
 const maxDocRequestBytes = 10 << 20
+
+// docVisitTimeout bounds the phone-visit call; a daemon that does not answer
+// this fast is treated as down and the doc opens read-only from disk. Cold
+// org-mode loading on a bare daemon can take a couple of seconds, so this is
+// a little longer than the ~1 s guidance.
+const docVisitTimeout = 5 * time.Second
+
+// docSaveTimeout bounds the phone-edits call (typing is ~170 ms end to end;
+// a full-file save can be slower).
+const docSaveTimeout = 20 * time.Second
 
 func docVersion(data []byte) string {
 	sum := sha256.Sum256(data)
-	return hex.EncodeToString(sum[:])
+	return fmt.Sprintf("%x", sum[:])
 }
 
 // resolveEditablePath applies the /api/org rules: .org/.md only, under
@@ -82,68 +90,63 @@ func readDocState(real string) (docState, error) {
 	return docState{Path: real, Text: string(data), Version: docVersion(data), Mtime: mtime, Writable: docWritable(real)}, nil
 }
 
-// docSaveElisp visits file, refuses when its buffer has unsaved edits or
-// the bytes on disk don't hash to want, and otherwise replaces the buffer
-// text with the UTF-8 contents of src and saves. The user's text never
-// appears in the form; only the three paths/hash (via elispString) do.
-// Prompts are turned into errors for the duration of the call: a question
-// in the daemon's minibuffer would hang it for the user. The buffer is
-// found with find-buffer-visiting (truename match) so a buffer visiting the
-// file through a symlink still counts for the unsaved-edits check.
-func docSaveElisp(file, src, want string) string {
-	return fmt.Sprintf(`(progn (require (quote cl-lib)) (let* ((file %s) (src %s) (want %s)
-       (enable-local-variables :safe)
-       (enable-local-eval nil)
-       (disk-sha (lambda ()
-                   (with-temp-buffer
-                     (set-buffer-multibyte nil)
-                     (insert-file-contents-literally file)
-                     (secure-hash 'sha256 (current-buffer))))))
-  (cl-letf (((symbol-function 'yes-or-no-p) (lambda (&rest _) (error "acp-mobile: prompt refused")))
-            ((symbol-function 'y-or-n-p) (lambda (&rest _) (error "acp-mobile: prompt refused")))
-            ((symbol-function 'ask-user-about-lock) (lambda (&rest _) (error "acp-mobile: file locked")))
-            ((symbol-function 'ask-user-about-supersession-threat)
-             (lambda (&rest _) (error "acp-mobile: changed on disk"))))
-    (let ((buf (find-buffer-visiting file)))
-      (cond
-       ((and buf (buffer-modified-p buf)) "modified")
-       ((not (equal (funcall disk-sha) want)) "conflict")
-       (t
-        (if buf
-            (with-current-buffer buf
-              (unless (verify-visited-file-modtime buf)
-                (revert-buffer t t t)))
-          (setq buf (find-file-noselect file t)))
-        (with-current-buffer buf
-          (when buffer-read-only (error "acp-mobile: buffer is read-only"))
-          (let ((new (generate-new-buffer " *acp-mobile-doc*")))
-            (unwind-protect
-                (progn
-                  (with-current-buffer new
-                    (let ((coding-system-for-read 'utf-8))
-                      (insert-file-contents src)))
-                  (unless (equal (buffer-string) (with-current-buffer new (buffer-string)))
-                    (replace-buffer-contents new 0.5)))
-              (kill-buffer new)))
-          (set-buffer-modified-p t)
-          (save-buffer)
-          "ok")))))))`, elispString(file), elispString(src), elispString(want))
+// phoneDocState is the JSON state returned by the phone-window commands.
+type phoneDocState struct {
+	OK          bool   `json:"ok"`
+	Path        string `json:"path"`
+	Text        string `json:"text"`
+	Tick        int64  `json:"tick"`
+	Point       int64  `json:"point"`
+	Modified    bool   `json:"modified"`
+	DiskChanged bool   `json:"diskChanged"`
+	Saved       bool   `json:"saved"`
+	Conflict    bool   `json:"conflict"`
+}
+
+// phoneCallElisp runs an allowlisted phone-window command with the given
+// elisp argument expressions and returns the JSON result from outfile.
+func phoneCallElisp(name, outfile string, argExprs []string) string {
+	return fmt.Sprintf(`(dl/phone-call-to-file %s (list %s) %s)`,
+		elispString(name), strings.Join(argExprs, " "), elispString(outfile))
+}
+
+// runPhoneCall runs NAME with ARGEXPRS and reads the JSON result. It returns
+// the state and, on a daemon/elisp error, the error.
+func runPhoneCall(ctx context.Context, name string, argExprs []string) (phoneDocState, error) {
+	var st phoneDocState
+	base, err := emacsTempDir()
+	if err != nil {
+		return st, err
+	}
+	dir, err := os.MkdirTemp(base, "doc-")
+	if err != nil {
+		return st, err
+	}
+	defer os.RemoveAll(dir)
+	outfile := filepath.Join(dir, "result.json")
+	if _, err := runEmacs(ctx, phoneCallElisp(name, outfile, argExprs)); err != nil {
+		return st, err
+	}
+	data, err := os.ReadFile(outfile)
+	if err != nil {
+		return st, err
+	}
+	if err := json.Unmarshal(data, &st); err != nil {
+		return st, fmt.Errorf("bad result from Emacs: %s", data)
+	}
+	return st, nil
+}
+
+// phoneVisit reads a doc through the Emacs buffer, with unsaved edits and
+// the phone's point. On any failure the caller falls back to a disk read.
+func phoneVisit(ctx context.Context, real string) (phoneDocState, error) {
+	return runPhoneCall(ctx, "dl/phone-visit", []string{elispString(real)})
 }
 
 func handleDoc(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
-		real, code, err := resolveEditablePath(r.URL.Query().Get("path"))
-		if err != nil {
-			writeJSONError(w, code, err.Error())
-			return
-		}
-		st, err := readDocState(real)
-		if err != nil {
-			writeJSONError(w, http.StatusInternalServerError, err.Error())
-			return
-		}
-		writeJSON(w, st)
+		handleDocGet(w, r)
 	case http.MethodPost:
 		saveDoc(w, r)
 	default:
@@ -151,37 +154,49 @@ func handleDoc(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func writeConflict(w http.ResponseWriter, real, reason, msg string) {
-	st, err := readDocState(real)
+func handleDocGet(w http.ResponseWriter, r *http.Request) {
+	real, code, err := resolveEditablePath(r.URL.Query().Get("path"))
 	if err != nil {
-		writeJSONError(w, http.StatusInternalServerError, err.Error())
+		writeJSONError(w, code, err.Error())
 		return
 	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusConflict)
-	json.NewEncoder(w).Encode(map[string]interface{}{
-		"error": msg, "reason": reason, "path": st.Path,
-		"text": st.Text, "version": st.Version, "mtime": st.Mtime,
+	ctx, cancel := context.WithTimeout(r.Context(), docVisitTimeout)
+	defer cancel()
+	st, err := phoneVisit(ctx, real)
+	if err != nil {
+		log.Printf("doc visit %s: %v (falling back to disk)", real, err)
+		// Daemon down or lacking the API: read the disk, read-only.
+		disk, derr := readDocState(real)
+		if derr != nil {
+			writeJSONError(w, http.StatusInternalServerError, derr.Error())
+			return
+		}
+		writeJSON(w, map[string]interface{}{
+			"path": disk.Path, "text": disk.Text, "version": disk.Version,
+			"writable": false, "readOnly": true, "fallback": true,
+		})
+		return
+	}
+	if !st.OK {
+		writeJSONError(w, http.StatusBadGateway, "unexpected reply from Emacs")
+		return
+	}
+	writeJSON(w, map[string]interface{}{
+		"path": st.Path, "text": st.Text, "tick": st.Tick, "point": st.Point,
+		"writable": docWritable(real), "modified": st.Modified, "diskChanged": st.DiskChanged,
 	})
 }
 
 func saveDoc(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxDocRequestBytes)
 	var req struct {
-		Path    string `json:"path"`
-		Text    string `json:"text"`
-		Version string `json:"version"`
+		Path  string          `json:"path"`
+		Tick  int64           `json:"tick"`
+		Pos   *int64          `json:"pos"`
+		Edits [][]interface{} `json:"edits"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeJSONError(w, http.StatusBadRequest, "invalid request body")
-		return
-	}
-	if len(req.Text) > maxDocBytes {
-		writeJSONError(w, http.StatusRequestEntityTooLarge, "text too large")
-		return
-	}
-	if req.Version == "" {
-		writeJSONError(w, http.StatusBadRequest, "version is required")
 		return
 	}
 	real, code, err := resolveEditablePath(req.Path)
@@ -189,65 +204,71 @@ func saveDoc(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, code, err.Error())
 		return
 	}
-	// Cheap pre-check; the elisp form checks again inside the daemon.
-	if cur, err := os.ReadFile(real); err != nil {
-		writeJSONError(w, http.StatusInternalServerError, err.Error())
+	if len(req.Edits) == 0 {
+		writeJSONError(w, http.StatusBadRequest, "edits are required")
 		return
-	} else if docVersion(cur) != req.Version {
-		writeConflict(w, real, "changed", "changed elsewhere")
-		return
+	}
+	for _, e := range req.Edits {
+		if len(e) != 3 {
+			writeJSONError(w, http.StatusBadRequest, "each edit must be [from, to, text]")
+			return
+		}
+		from, ok1 := e[0].(float64)
+		to, ok2 := e[1].(float64)
+		_, ok3 := e[2].(string)
+		if !ok1 || !ok2 || !ok3 || from < 0 || to < from || to > maxDocBytes {
+			writeJSONError(w, http.StatusBadRequest, "invalid edit range")
+			return
+		}
 	}
 
-	tmpDir := filepath.Join(stateDir(), "tmp")
-	if err := os.MkdirAll(tmpDir, 0700); err != nil {
-		writeJSONError(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-	tmp, err := os.CreateTemp(tmpDir, "doc-*.txt")
+	base, err := emacsTempDir()
 	if err != nil {
 		writeJSONError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	defer os.Remove(tmp.Name())
-	_, werr := tmp.WriteString(req.Text)
-	if cerr := tmp.Close(); werr == nil {
-		werr = cerr
+	dir, err := os.MkdirTemp(base, "doc-")
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, err.Error())
+		return
 	}
-	if werr != nil {
-		writeJSONError(w, http.StatusInternalServerError, werr.Error())
+	defer os.RemoveAll(dir)
+	editsfile := filepath.Join(dir, "edits.json")
+	editsJSON, err := json.Marshal(req.Edits)
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if err := os.WriteFile(editsfile, editsJSON, 0600); err != nil {
+		writeJSONError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
 
-	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+	argExprs := []string{elispString(real), fmt.Sprintf("%d", req.Tick), elispString(editsfile)}
+	if req.Pos != nil {
+		argExprs = append(argExprs, fmt.Sprintf("%d", *req.Pos))
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), docSaveTimeout)
 	defer cancel()
-	out, err := runEmacs(ctx, docSaveElisp(real, tmp.Name(), req.Version))
-	res := strings.Trim(strings.TrimSpace(string(out)), `"`)
+	st, err := runPhoneCall(ctx, "dl/phone-edits", argExprs)
 	if err != nil {
-		log.Printf("doc save: %s: %v: %s", real, err, out)
-		writeJSONError(w, http.StatusBadGateway, fmt.Sprintf("%v: %s", err, strings.TrimSpace(string(out))))
+		log.Printf("doc save: %s: %v", real, err)
+		writeJSONError(w, http.StatusBadGateway, "Emacs did not answer: "+err.Error())
 		return
 	}
-	switch res {
-	case "ok":
-	case "conflict":
-		writeConflict(w, real, "changed", "changed elsewhere")
-		return
-	case "modified":
-		writeConflict(w, real, "emacs-modified", "unsaved edits in Emacs: save or revert the buffer there first")
-		return
-	default:
-		writeJSONError(w, http.StatusBadGateway, "unexpected reply from Emacs: "+res)
+	if st.Conflict {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusConflict)
+		json.NewEncoder(w).Encode(map[string]interface{}{
+			"conflict": true, "path": st.Path, "text": st.Text, "tick": st.Tick, "point": st.Point,
+		})
 		return
 	}
-	st, err := readDocState(real)
-	if err != nil {
-		writeJSONError(w, http.StatusInternalServerError, err.Error())
+	if !st.OK {
+		writeJSONError(w, http.StatusBadGateway, "unexpected reply from Emacs")
 		return
 	}
-	resp := map[string]interface{}{"ok": true, "path": st.Path, "version": st.Version, "mtime": st.Mtime}
-	// Save hooks (whitespace cleanup, etc.) may have changed the text.
-	if !bytes.Equal([]byte(st.Text), []byte(req.Text)) {
-		resp["text"] = st.Text
-	}
-	writeJSON(w, resp)
+	writeJSON(w, map[string]interface{}{
+		"ok": true, "saved": true, "path": st.Path, "text": st.Text, "tick": st.Tick, "point": st.Point,
+	})
 }
