@@ -549,6 +549,8 @@ type sessionInfo struct {
 	// Resuming: matched to a pending api/resume before its replay names the
 	// session (see matchPendingResumes); the history is still loading.
 	Resuming bool `json:"resuming,omitempty"`
+	// From the daemon's agent-shell buffer (dl/phone-sessions), when Emacs answers.
+	Harness string `json:"harness,omitempty"`
 }
 
 func handleSessions(w http.ResponseWriter, r *http.Request) {
@@ -561,6 +563,9 @@ func handleSessions(w http.ResponseWriter, r *http.Request) {
 	// in the background refresher (sessions.go); the request only enriches
 	// the cached probe with pending-resume matches, titles and summaries.
 	sessions := cachedProbe()
+	if bufs, ok := cachedEmacsSessions(); ok {
+		sessions = joinEmacsSessions(sessions, bufs)
+	}
 	matchPendingResumes(r.Context(), sessions)
 	fillHermesTitles(r.Context(), sessions)
 	attachSessionSummaries(r.Context(), sessions)

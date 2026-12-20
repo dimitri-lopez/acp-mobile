@@ -48,6 +48,18 @@ func startSessionsCache() {
 
 // cachedProbe returns a copy of the last probe result, probing synchronously
 // only on the very first call (before the refresher has populated it).
+var (
+	emacsBufs   []emacsSession
+	emacsBufsOK bool
+)
+
+// cachedEmacsSessions is the agent-shell buffer list from the last refresh.
+func cachedEmacsSessions() ([]emacsSession, bool) {
+	sessionsMu.Lock()
+	defer sessionsMu.Unlock()
+	return emacsBufs, emacsBufsOK
+}
+
 func cachedProbe() []sessionInfo {
 	sessionsMu.Lock()
 	l := sessionsCache
@@ -101,7 +113,21 @@ func refreshSessions() {
 		}
 	}
 
+	// Ask Emacs for its agent-shell buffers only when something changed or
+	// at the full-probe interval: each call costs the daemon an emacsclient.
 	sessionsMu.Lock()
+	askEmacs := full || len(toProbe) > 0 || len(out) != len(sessionsCache)
+	sessionsMu.Unlock()
+	var bufs []emacsSession
+	var bufsOK bool
+	if askEmacs {
+		bufs, bufsOK = emacsSessionsFn()
+	}
+
+	sessionsMu.Lock()
+	if askEmacs {
+		emacsBufs, emacsBufsOK = bufs, bufsOK
+	}
 	sessionsCache = out
 	if full {
 		lastFullProbe = time.Now()
