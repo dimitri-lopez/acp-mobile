@@ -1572,3 +1572,20 @@ button.hh-day .hh-chev { margin-left: 0; }
 /* Confirm sheet: one-line body under the title. */
 #sheet-confirm .sheet-msg { margin: 0 2px 6px; }
 /* ---- end m1-hatch ---- */
+
+/* ---- m1-ow (T16 open work) ---- */
+.ow { margin-top: 4px; }
+.ow-fold { margin-top: 0; border-top: 0; color: var(--text); }
+.ow-list { margin: 0 0 8px; }
+.ow-sub {
+  padding: 10px 4px 2px; font: 600 calc(11.5px * var(--ts)) var(--font-ui);
+  letter-spacing: .08em; text-transform: uppercase; color: var(--muted);
+}
+.ow-row { padding-left: 4px; }
+.ow-row::before { display: none; }
+.ow-row .ow-ico { flex: none; width: 18px; height: 18px; color: var(--muted); }
+.ow-row .ow-unsaved {
+  flex: none; font: 500 calc(12px * var(--ts)) var(--font-ui); color: var(--accent);
+}
+.ow-row .dot { flex: none; }
+/* ---- end m1-ow ---- */

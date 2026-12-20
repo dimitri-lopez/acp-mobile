@@ -263,6 +263,7 @@ func main() {
 	mux.HandleFunc("/api/capture", handleCapture)
 	mux.HandleFunc("/api/commands", handleCommands)
 	mux.HandleFunc("/api/command", handleCommand)
+	mux.HandleFunc("/api/openwork", handleOpenWork)
 	mux.HandleFunc("/api/reports", handleReports)
 	mux.HandleFunc("/api/org", handleOrg)
 	mux.HandleFunc("/api/doc", handleDoc)

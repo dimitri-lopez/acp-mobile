@@ -316,6 +316,7 @@
       // Whatever is open right now counts as read.
       if (chat.pid) markViewed(sessions.find(s => s.pid === chat.pid));
       renderDash();
+      loadOpenWork();
       updateChatChrome();
       // A session the server now calls idle, open and busy with no live
       // stream for ~10s, had a turn without an end: clear the stale busy.
@@ -5254,8 +5255,93 @@
     ]);
   });
 
+  // === m1-ow: Open work (T16) ===
+  // Recent file buffers and the daemon's agent-shell sessions from
+  // /api/openwork (dl/open-work-json), read-only, folded under Live like
+  // Settled. Hidden when the daemon reports none (or lacks the command).
+  const OW_LS = 'acp-ow-open', OW_POLL_MS = 15000;
+  let owOpen = false;
+  try { owOpen = localStorage.getItem(OW_LS) === '1'; } catch (_) {}
+  let owData = null, owSig = '', owAt = 0, owInflight = null;
+
+  function loadOpenWork(force) {
+    if (owInflight) return owInflight;
+    if (!force && Date.now() - owAt < OW_POLL_MS) return Promise.resolve(owData);
+    owInflight = api('api/openwork').then(d => {
+      owAt = Date.now();
+      owData = d && d.ok ? d : null;
+      renderOpenWork();
+      return owData;
+    }).catch(() => { owAt = Date.now(); return owData; }).finally(() => { owInflight = null; });
+    return owInflight;
+  }
+
+  function owFileRow(f) {
+    const r = el('div', 'srow ow-row');
+    r.setAttribute('role', 'button');
+    r.innerHTML = '<svg class="ow-ico" aria-hidden="true"><use href="#i-doc"/></svg>' +
+      '<div class="body"><div class="t">' + esc(f.name || String(f.path || '').split('/').pop()) + '</div>' +
+      '<div class="p">' + esc(openedPath(f.dir || '')) + '</div></div>' +
+      (f.modified ? '<span class="ow-unsaved">unsaved</span>' : '');
+    r.addEventListener('click', () => { if (f.path) openDoc(f.path); });
+    return r;
+  }
+
+  function owAgentRow(s) {
+    const r = el('div', 'srow ow-row');
+    r.setAttribute('role', 'button');
+    const live = sessions.find(x => x.pid === s.pid);
+    const title = String(s.buffer || '').replace(/^\*/, '').replace(/\*$/, '').replace(/^agent:\s*/, '');
+    const sub = [s.harness, openedPath(s.dir || '')].filter(Boolean).join(' · ');
+    r.innerHTML = '<div class="body"><div class="t">' + esc(live ? sessionName(live) : title) + '</div>' +
+      '<div class="p">' + esc(sub) + '</div></div>' +
+      (s.busy ? '<span class="dot" aria-label="working"></span>' : '');
+    r.addEventListener('click', () => {
+      if (live) navigate({ view: 'chat', pid: live.pid });
+      else toast('Not a live session');
+    });
+    return r;
+  }
+
+  function renderOpenWork() {
+    const sec = $('ow');
+    if (!sec) return;
+    const files = (owData && Array.isArray(owData.files)) ? owData.files : [];
+    const agents = (owData && Array.isArray(owData.sessions)) ? owData.sessions : [];
+    const total = files.length + agents.length;
+    if (!owData || !total) { sec.hidden = true; return; }
+    const sig = JSON.stringify([owOpen, files, agents.map(s => [s.buffer, s.pid, s.busy, s.harness, s.dir])]);
+    if (sig === owSig) return;
+    owSig = sig;
+    sec.hidden = false;
+    const fold = $('ow-fold'), list = $('ow-list');
+    $('ow-fold-label').textContent = 'Open work · ' + total;
+    fold.classList.toggle('open', owOpen);
+    fold.setAttribute('aria-expanded', owOpen ? 'true' : 'false');
+    list.hidden = !owOpen;
+    if (!owOpen) return;
+    list.textContent = '';
+    if (files.length) {
+      list.appendChild(el('div', 'ow-sub', 'Files · ' + files.length));
+      for (const f of files) list.appendChild(owFileRow(f));
+    }
+    if (agents.length) {
+      list.appendChild(el('div', 'ow-sub', 'Agents · ' + agents.length));
+      for (const s of agents) list.appendChild(owAgentRow(s));
+    }
+  }
+
+  $('ow-fold').addEventListener('click', () => {
+    owOpen = !owOpen;
+    try { localStorage.setItem(OW_LS, owOpen ? '1' : '0'); } catch (_) {}
+    owSig = '';
+    renderOpenWork();
+    if (owOpen) loadOpenWork(true);
+  });
+  // === /m1-ow ===
+
   // Exposed for tests and debugging.
-  window.AcpApp = { chat, handle, finishReplay, sessions: () => sessions, refreshSessions, openDoc, openCapture, openWaiting, navigate, setQuote, openEdit, edit, openCommands,
+  window.AcpApp = { chat, handle, finishReplay, sessions: () => sessions, refreshSessions, openDoc, openCapture, openWaiting, navigate, setQuote, openEdit, edit, openCommands, loadOpenWork, openWork: () => owData,
     // Mark up (markup.js) reaches the app through these.
     api, toast, esc, openSheet, closeSheet, closeSheetNow, sessionName, sessionMeta, timeAgo, state, apGet, stopSheet, confirmSheet };
 })();

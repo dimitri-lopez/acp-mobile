@@ -72,6 +72,14 @@
     <div class="pull-indicator" id="dash-pull"><span>Release for sessions waiting on you</span></div>
     <main id="dash-list" class="scroll">
       <div id="dash-live"></div>
+      <!-- Open work (T16, m1-ow): recent file buffers and agent sessions in the
+           Emacs daemon, read-only, from /api/openwork; folded like Settled. -->
+      <section id="ow" class="ow" aria-label="Open work" hidden>
+        <button type="button" class="settled ow-fold" id="ow-fold" aria-expanded="false">
+          <span id="ow-fold-label">Open work</span><span class="chev">›</span>
+        </button>
+        <div id="ow-list" class="ow-list" hidden></div>
+      </section>
       <!-- Usage: Claude pool quotas (see the "Usage" section of app.js/app.css) -->
       <section id="uc" class="uc card" role="button" aria-label="Usage" hidden></section>
       <!-- Home history (past sessions, search, resume): see the "Home history" section of app.js/app.css -->
