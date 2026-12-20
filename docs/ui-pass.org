@@ -326,6 +326,10 @@ From markup [[file:~/Dropbox/agent-markup/2026-12-20-023610.org][2026-12-20 02:3
 - Same markup, pin 2: "I feel like session titles would help with an ascii icon each as a little more visual distinction".
 - Now: rows are text only; two live sessions are both "EMBERS preprint".
 - Default: one monochrome glyph before each title (from a fixed set like ◆ ▲ ● ■ ◇ △ ○ □ ✦ ⬡), stable per session id, coloured by project; same glyph in Live, History, the chat header and the pager dots. No emoji. Ask: pick by project (all EMBERS sessions share one) or per session? Default: per session, colour by project.
+*** TODO Themed confirm sheet instead of the system dialog
+- Markup [[file:~/Dropbox/agent-markup/2026-12-20-025239.org][2026-12-20 02:52]], pin 1: "when closing a session, the UI for the confirmation looks awful".
+- Now: Close session (and Discard edits, Reload from disk) use the browser's =confirm()=, which Android's WebView draws as a stock grey system dialog, unthemed.
+- Default: one small in-app confirm sheet (=confirmSheet(title, body, actionLabel, danger)= returning a promise): title "Close EMBERS preprint?", one line "Stops the agent; the session stays in History", buttons Cancel · Close (danger colour), theme tokens and blocky corners. Replace every =confirm()= in app.js with it.
 *** TODO Dock buttons evenly spaced
 - Overall note: "the buttons at the bottom are weirdly spaced too".
 - Now: Reports, Read, Capture are equal width; New is narrower and its label sits lower.
