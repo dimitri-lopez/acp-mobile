@@ -1,0 +1,49 @@
+#+title: acp-mobile UI pass 2 — global worker report
+#+startup: overview
+
+Area: =global=.
+Branch: =p2-global=.
+
+* Speed: the session list costs 0.6 s on every call
+** DONE
+Changed: =main.go= (=handleSessions=, =probeAll= → =probeSockets=), new =sessions.go= (=startSessionsCache=, =refreshSessions=, =cachedProbe=), new =sessions_test.go=.
+=cachedProbe= serves the last =probeSockets= result; the refresher re-probes a socket only when its mtime moved (the multiplex server touches it on activity) or the whole set is at most 5 s old, scanning the socket dir every 500 ms so new/vanished sockets show up within ~1 s.
+=handleSessions= now enriches the cached probe (=matchPendingResumes=, =fillHermesTitles=, =attachSessionSummaries=, =noteSessionTurns=, =rememberLive=) and never dials a socket on the request path.
+Verified: =curl -X POST -b authkey=… /api/sessions -w '%{time_total}'= → 1.5–6.8 ms warm (was 0.55–0.6 s); 8 sessions still returned with titles/states.
+=go test -run TestSessionsCache -count=5= passes; the test asserts one probe, no re-probe on unchanged mtime, re-probe on touched mtime, and drop on vanish.
+Front end: =web/app.js= mirrors the sessions list to =localStorage= (=acp-sessions-cache=) and paints =renderDash()= at boot from it, so =dashStatus= no longer shows "Loading…" when a cache exists.
+
+* Global → One capture button, and the pencil means edit
+** DONE
+Changed: =web/index.html= (removed =#dash-capture=, =#reports-capture=, =#read-capture=; added =i-inbox= symbol; dock capture → =#i-inbox=), =web/app.js= (=openCapture= wired only to =#dock-capture=; =ICON_PATHS= gains =inbox= and =markup=; chat/doc/edit ⋯ rows for Quick capture → inbox, Mark up → pin, Rename/Edit stay pencil).
+Mark up keeps its own pin (=i-markup= / =markup=); New agent uses the plus.
+Verified: header capture buttons 0 on Home/Reports/Read (DOM + screenshots); dock icons =#i-doc #i-book #i-inbox #i-plus=; ⋯ menus show inbox for Quick capture, pin for Mark up, pencil for Rename/Edit.
+
+* Global → Denser, shorter ⋯ menus
+** DONE
+Changed: =web/app.js= (=menuRows= gains a =more= row that expands in place; edit ⋯ fold/unfold become one toggle row =Fold/Unfold all headings=; =Rendered export= + =Reload from disk= behind More in the edit ⋯; =Reconnect= behind More in the chat ⋯), =web/app.css= (=#sheet-menu .row= min-height 40px), =ICON_PATHS= gains =export= and =fold=.
+Copy path keeps the copy icon; Rendered export gets a distinct document-with-arrow export icon.
+Verified: screenshots =01-…=, =03-chat-menu.png=, =04-edit-menu.png=, =05-edit-menu-more.png=; expanding More reveals Reconnect (chat) and Rendered export + Reload from disk (edit).
+
+* Global → Sheet corners 26 px → blocky
+** DONE
+Changed: =web/app.css= (=.sheet= =border-radius: var(--radius-card) var(--radius-card) 0 0=).
+Verified: visible in =03-chat-menu.png= / =04-edit-menu.png= (square card-radius top corners).
+
+* Global → Dock: smaller, hides on scroll
+** DONE
+Changed: =web/index.html= (dock buttons get =<span class="lbl">= labels), =web/app.js= (dock auto-hide on =#dash-list= scroll), =web/app.css= (dock 48 px, icon-first column buttons, =dock-hidden= transform, =#dash-list= bottom padding 62 px).
+Verified: both themes; =dockHiddenDown=true=, =dockBackUp=true=; icons above small labels in =01-hermes-home.png= / =02-pomegranate-home.png=.
+
+* Home → Status line: words, not bare numbers
+** DONE
+Changed: =web/app.js= (=dashStatus= renders "7 unread · 1 working · Personal 62%" parts joined by a middot; zero counts and the total dropped; each part still tappable).
+Verified: =#dash-sub= reads "7 unread · 1 working · Personal 75%" in both themes; unread → waiting sheet, pool → usage sheet preserved.
+
+* Screenshots
+=~/.hermes/cache/scratch/p2-global-shots/=
+- =01-hermes-home.png=, =02-pomegranate-home.png= (dock + status line)
+- =03-chat-menu.png=, =04-edit-menu.png=, =05-edit-menu-more.png= (⋯ menus + More expansion)
+
+* Unsure
+Nothing material. The Reports ⋯ row in the chat menu still shows a copy-style icon (pre-existing, out of this area).
