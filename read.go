@@ -195,8 +195,11 @@ func filterEmpty(in []string) []string {
 
 var (
 	reGistQuestion = regexp.MustCompile(`(?i)^(?:the\s+)?(?:question|problem|ask)\s*:\s*`)
-	reGistDid      = regexp.MustCompile(`(?i)^(?:what\s+(?:they|the\s+authors|it)\s+(?:did|do|built|made|found|showed|did\s+about\s+it)|how\s+they\s+did\s+it|what\s+it\s+is|approach|method)\s*:\s*`)
-	reGistHeadline = regexp.MustCompile(`(?i)^(?:the\s+)?(?:headline|bottom\s+line|takeaway|answer|verdict)\s*:\s*`)
+	// gistMethodVerbs open a "what they did" bullet without the "What" lead:
+	// "They compared…", "They ran…", "They fit…" (no colon needed).
+	gistMethodVerbs = `(?:did|compared|compiled|ran|built|fit|fitted|used|tested|evaluated|applied|derived|developed|proposed|modeled|modelled|measured|estimated|analysed|analyzed|simulated|trained|combined|assembled|designed|implemented)`
+	reGistDid       = regexp.MustCompile(`(?i)^(?:what\s+(?:they|the\s+authors|it)\s+(?:did|do|built|made|found|showed|did\s+about\s+it)|how\s+they\s+did\s+it|what\s+it\s+is|approach\b|method\b|they\s+` + gistMethodVerbs + `\b)\s*:?\s*`)
+	reGistHeadline  = regexp.MustCompile(`(?i)^(?:the\s+)?(?:headline(?:\s+result)?|main\s+result|result|bottom\s+line|takeaway|answer|verdict)\s*:\s*`)
 )
 
 // gistSymbol maps a Gist bullet's prefix to its symbol label: "?" the
