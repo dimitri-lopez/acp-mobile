@@ -65,7 +65,7 @@ function scan(doc, md) {
   const n = doc.lines;
   const kind = new Uint8Array(n + 2), depth = new Uint8Array(n + 2), level = new Uint8Array(n + 2), extra = new Uint8Array(n + 2);
   const math = [];
-  let filetags = null, dateLine = 0;
+  let filetags = null, dateLine = 0, date = null, author = null;
   const L = new Array(n + 1);
   let i = 1;
   for (const t of doc.iterLines()) L[i++] = t;
@@ -114,7 +114,8 @@ function scan(doc, md) {
       kind[i] = K.KEY; continue;
     }
     if (/^\s*#\+title:/i.test(t)) { kind[i] = K.TITLE; continue; }
-    if (/^\s*#\+date:/i.test(t)) { kind[i] = K.DATE; if (!dateLine) dateLine = i; continue; }
+    if (/^\s*#\+date:/i.test(t)) { kind[i] = K.DATE; if (!dateLine) dateLine = i; if (date == null) date = t.replace(/^\s*#\+date:\s*/i, '').trim(); continue; }
+    if (/^\s*#\+author:/i.test(t)) { if (author == null) author = t.replace(/^\s*#\+author:\s*/i, '').trim(); kind[i] = K.KEY; continue; }
     if (/^\s*#\+filetags:/i.test(t)) {
       kind[i] = K.FILETAGS;
       const tags = t.replace(/^\s*#\+filetags:\s*/i, '').trim().split(/[:\s]+/).filter(Boolean);
@@ -141,7 +142,7 @@ function scan(doc, md) {
     kind[i] = K.TEXT;
   }
   const kw = md ? null : todoKeywords(L, n);
-  return { md, n, kind, depth, level, extra, math, headRe: kw ? kw.re : null, done: kw ? kw.done : null, filetags, dateLine };
+  return { md, n, kind, depth, level, extra, math, headRe: kw ? kw.re : null, done: kw ? kw.done : null, filetags, dateLine, date, author };
 }
 
 function reportError(e) {
@@ -155,7 +156,7 @@ function safeScan(doc, md) {
     reportError(e);
     const n = doc.lines;
     return { md, n, kind: new Uint8Array(n + 2), depth: new Uint8Array(n + 2), level: new Uint8Array(n + 2), extra: new Uint8Array(n + 2),
-      math: [], headRe: md ? null : ORG_HEAD, done: md ? null : new Set(DONE_KW), filetags: null, dateLine: 0 };
+      math: [], headRe: md ? null : ORG_HEAD, done: md ? null : new Set(DONE_KW), filetags: null, dateLine: 0, date: null, author: null };
   }
 }
 
@@ -310,6 +311,33 @@ class LabelWidget extends WidgetType {
   constructor(text, cls) { super(); this.text = text; this.cls = cls; }
   eq(o) { return o.text === this.text && o.cls === this.cls; }
   toDOM() { const el = document.createElement('span'); el.className = this.cls; el.textContent = this.text; return el; }
+  ignoreEvent() { return false; }
+}
+
+// "year · First … Last" under the paper title, from #+author/#+date.
+class PaperMetaWidget extends WidgetType {
+  constructor(meta) { super(); this.meta = meta; }
+  eq(o) { return o.meta && o.meta.year === this.meta.year && o.meta.authors === this.meta.authors; }
+  toDOM() {
+    const el = document.createElement('span');
+    el.className = 'cm-o-papermeta';
+    if (this.meta.year) {
+      const y = document.createElement('span');
+      y.className = 'cm-o-pmyear'; y.textContent = this.meta.year;
+      el.appendChild(y);
+    }
+    if (this.meta.year && this.meta.authors) {
+      const d = document.createElement('span');
+      d.className = 'cm-o-pmdot'; d.textContent = ' · ';
+      el.appendChild(d);
+    }
+    if (this.meta.authors) {
+      const a = document.createElement('span');
+      a.className = 'cm-o-pmau'; a.textContent = this.meta.authors;
+      el.appendChild(a);
+    }
+    return el;
+  }
   ignoreEvent() { return false; }
 }
 
@@ -494,7 +522,8 @@ function resolveImg(opts, target) {
 }
 
 // Pushes decorations for text (a line or part of one) starting at doc offset base.
-function inline(text, base, out, opts) {
+// dashes=false skips the --/--- substitution (title and date keyword lines).
+function inline(text, base, out, opts, dashes) {
   const md = opts.md;
   const spans = collectSpans(text, md ? MD_SPANS : ORG_SPANS);
   for (const s of spans) {
@@ -585,8 +614,21 @@ function inline(text, base, out, opts) {
       while ((m = re.exec(masked))) {
         const a = base + m.index + m[1].length, b = base + m.index + m[0].length;
         out.push(hide.range(a, a + 1), mark(cls).range(a + 1, b - 1), hide.range(b - 1, b));
+        // Mask the matched region so dashes inside emphasis stay literal.
+        masked = masked.slice(0, m.index) + 'x'.repeat(m[0].length) + masked.slice(m.index + m[0].length);
         re.lastIndex = m.index + m[0].length - 1; // the closing marker may precede the next match
       }
+    }
+  }
+  // Org special strings: -- as an en dash, --- as an em dash, outside code,
+  // verbatim, math, emphasis, tables and #+ lines (tables/#+/HR never reach
+  // here; code/verbatim/math/emphasis are masked above). Raw at the caret,
+  // because raw lines do not run inline.
+  if (dashes !== false && !md) {
+    const re = /---|--/g;
+    let m;
+    while ((m = re.exec(masked))) {
+      out.push(Decoration.replace({ widget: new LabelWidget(m[0].length === 3 ? '—' : '–', 'cm-o-dash') }).range(base + m.index, base + m.index + m[0].length));
     }
   }
 }
@@ -610,6 +652,41 @@ function previewHTML(text, md) {
 // link, shown under the image instead) and property-drawer extents.
 const paperCache = new WeakMap();
 const CITE_KEY_RE = /@([\w][\w.:\/-]*[\w])/g;
+
+// Shorten an author list the same way the Read cards do: first … last when
+// there are more than three (or the list already carries an ellipsis).
+function shortenAuthors(raw) {
+  raw = (raw || '').trim();
+  if (!raw) return '';
+  let ellipsis = false;
+  const names = [];
+  for (let part of raw.split(',')) {
+    part = part.trim();
+    if (!part) continue;
+    const lp = part.toLowerCase();
+    if (part.includes('…') || part.includes('...') || lp === 'et al.' || lp === 'et al' || lp === 'etc.') { ellipsis = true; continue; }
+    names.push(part.replace(/…/g, '').trim());
+  }
+  if (!names.length) return raw;
+  if (names.length === 1) return names[0];
+  if (ellipsis || names.length > 3) return names[0] + ' … ' + names[names.length - 1];
+  return names.join(', ');
+}
+
+// year · shortened authors for a paper, from its #+author (the year lives in
+// the "(2025; venue)" chip) with #+date as a fallback for the year.
+function paperMeta(inf) {
+  const author = (inf.author || '').trim();
+  if (!author) return null;
+  let year = (author.match(/\b(19|20)\d{2}\b/) || [null])[0];
+  if (!year && inf.date) year = (inf.date.match(/\b(19|20)\d{2}\b/) || [null])[0];
+  let authors = author;
+  const ci = authors.indexOf(' (');
+  if (ci > 0) authors = authors.slice(0, ci).trim();
+  if (!authors) return null;
+  return { year: year || '', authors: shortenAuthors(authors) };
+}
+
 function paperInfo(doc) {
   let p = paperCache.get(doc);
   if (p) return p;
@@ -767,10 +844,11 @@ function decorateLine(line, inf, raw, out, opts) {
     case K.TITLE: {
       const m = /^\s*#\+title:\s*/i.exec(text);
       out.push(hide.range(from, from + m[0].length));
-      inline(text.slice(m[0].length), from + m[0].length, out, opts);
+      inline(text.slice(m[0].length), from + m[0].length, out, opts, false);
       if (!md) {
         if (!inf.dateLine && inf.filetags && inf.filetags.length) out.push(Decoration.widget({ widget: new FileTagsWidget(inf.filetags.join(':')) }).range(line.to));
         out.push(Decoration.widget({ widget: new AboutWidget(), side: 1 }).range(line.to));
+        if (opts.paperMeta) out.push(Decoration.widget({ widget: new PaperMetaWidget(opts.paperMeta), side: 1 }).range(line.to));
       }
       return;
     }
@@ -778,7 +856,7 @@ function decorateLine(line, inf, raw, out, opts) {
       const m = /^\s*#\+date:\s*/i.exec(text);
       const a = m ? m[0].length : 0;
       if (a) out.push(hide.range(from, from + a));
-      inline(text.slice(a), from + a, out, opts);
+      inline(text.slice(a), from + a, out, opts, false);
       if (inf.filetags && inf.filetags.length) out.push(Decoration.widget({ widget: new FileTagsWidget(inf.filetags.join(':')), side: 1 }).range(line.to));
       return;
     }
@@ -847,7 +925,8 @@ function buildDecorations(view) {
   const st = view.state, inf = info(st), raw = st.field(rawField), opts = st.facet(liveOptions);
   if (!inf) return Decoration.none;
   const pi = opts.md ? null : paperInfo(st.doc);
-  const lopts = Object.assign({}, opts, { paper: pi, rawSet: raw });
+  const pm = (opts.md || !opts.paper) ? null : paperMeta(inf);
+  const lopts = Object.assign({}, opts, { paper: pi, rawSet: raw, paperMeta: pm });
   const out = [];
   let last = 0;
   for (const { from, to } of view.visibleRanges) {
@@ -994,12 +1073,12 @@ function linkHandler(onLink) {
 
 // --------------------------------------------------------------- export
 
-export function orgLive({ md, resolveImage, onLink, onAbout }) {
+export function orgLive({ md, resolveImage, onLink, onAbout, paper }) {
   const infoField = makeInfoField(!!md);
   return [
     infoField,
     infoFacet.of(infoField),
-    liveOptions.of({ md: !!md, resolveImage, onAbout }),
+    liveOptions.of({ md: !!md, resolveImage, onAbout, paper: !!paper }),
     focusField,
     EditorView.focusChangeEffect.of((_s, focusing) => setFocus.of(focusing)),
     rawField,
