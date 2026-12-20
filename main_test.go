@@ -693,3 +693,83 @@ func TestPermissionReplayInteractive(t *testing.T) {
 
 	_ = fmt.Sprintf // avoid unused import
 }
+
+// TestProbeSocketFakeMux is a cheap, hermetic integration test: it serves a
+// scripted replay on a Unix socket and checks that probeSocket derives the
+// session facts (buffer name, session id, title, last reply, state) the same
+// way the dashboard and the e2e fixtures rely on. No real socket, no Emacs.
+func TestProbeSocketFakeMux(t *testing.T) {
+	replay := func(lines ...string) [][]byte {
+		out := make([][]byte, len(lines))
+		for i, l := range lines {
+			out[i] = []byte(l)
+		}
+		return out
+	}
+
+	serve := func(t *testing.T, lines [][]byte) string {
+		t.Helper()
+		dir := t.TempDir()
+		sockPath := filepath.Join(dir, "acp-multiplex", "fakemux.sock")
+		if err := os.MkdirAll(filepath.Dir(sockPath), 0700); err != nil {
+			t.Fatal(err)
+		}
+		ln, err := net.Listen("unix", sockPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { ln.Close() })
+		go func() {
+			conn, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			defer conn.Close()
+			for _, l := range lines {
+				if _, err := conn.Write(append(append([]byte(nil), l...), '\n')); err != nil {
+					return
+				}
+			}
+		}()
+		return sockPath
+	}
+
+	idle := serve(t, replay(
+		`{"jsonrpc":"2.0","method":"acp-multiplex/meta","params":{"name":"Hermes Agent @ test"}}`,
+		`{"id":1,"jsonrpc":"2.0","result":{"agentInfo":{"name":"hermes-agent","title":"Hermes"},"sessionId":"local-abc123","cwd":"/tmp/x"}}`,
+		`{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"local-abc123","update":{"sessionUpdate":"available_commands_update","availableCommands":[]}}}`,
+		`{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"local-abc123","update":{"sessionUpdate":"session_info_update","title":"Idle thread"}}}`,
+		`{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"local-abc123","update":{"sessionUpdate":"user_message_chunk","content":{"type":"text","text":"hello"}}}}`,
+		`{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"local-abc123","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"hi there"}}}}`,
+		`{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"","update":{"sessionUpdate":"turn_complete","stopReason":"end_turn"}}}`,
+	))
+
+	info := probeSocket(idle, os.Getpid())
+	if info.BufferName != "Hermes Agent @ test" {
+		t.Errorf("BufferName = %q, want %q", info.BufferName, "Hermes Agent @ test")
+	}
+	if info.SessionID != "local-abc123" {
+		t.Errorf("SessionID = %q", info.SessionID)
+	}
+	if info.SessionTitle != "Idle thread" {
+		t.Errorf("SessionTitle = %q, want %q", info.SessionTitle, "Idle thread")
+	}
+	if info.State != "idle" {
+		t.Errorf("State = %q, want idle", info.State)
+	}
+	if info.LastAgent == "" {
+		t.Errorf("LastAgent empty; want the last agent reply")
+	}
+
+	// A replay that ends mid-turn (no turn_complete) reads as working; the
+	// probeAll stale check (staleWorkingSecs) downgrades it later.
+	busy := serve(t, replay(
+		`{"jsonrpc":"2.0","method":"acp-multiplex/meta","params":{"name":"Hermes Agent @ test"}}`,
+		`{"id":1,"jsonrpc":"2.0","result":{"sessionId":"local-abc123","cwd":"/tmp/x"}}`,
+		`{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"local-abc123","update":{"sessionUpdate":"user_message_chunk","content":{"type":"text","text":"go"}}}}`,
+		`{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"local-abc123","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"still working"}}}}`,
+	))
+	if got := probeSocket(busy, os.Getpid()).State; got != "working" {
+		t.Errorf("mid-turn replay State = %q, want working", got)
+	}
+}
