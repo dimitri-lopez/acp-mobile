@@ -355,7 +355,7 @@ From markup [[file:~/Dropbox/agent-markup/2026-12-20-025715.org][2026-12-20 02:5
 - Now: every heading starts at the left edge; level is shown only by size and colour.
 - Default: indent each heading by ~10 px per level below 1 (the ◇ moves with it); body text stays at the left edge, as he asked for papers ("no indentation under headings", Paper reading batch). Ask: indent the body under its heading too? Default: no, headings only.
 *** TODO Wrapped heading lines hang under the text, not the ◇
-- Markup [[file:~/Dropbox/agent-markup/2026-12-20-025937.org][2026-12-20 02:59]], pin 1: "on long lines the fully left aligned on the second row bugs me, add a little spacing, it doesn't need to scale with the header level".
+- Markup [[file:~/Dropbox/agent-markup/2026-12-20-025937.org][2026-12-20 02:59]] (sent twice; duplicate [[file:~/Dropbox/agent-markup/2026-12-20-025940.org][02:59:40]]), pin 1: "on long lines the fully left aligned on the second row bugs me, add a little spacing, it doesn't need to scale with the header level".
 - Now: a heading that wraps ("Ideas Emacs users have that the doc / misses") starts its second line at the left edge, under the ◇.
 - Default: a hanging indent on heading lines: continuation lines start where the heading text starts (after the ◇), a fixed offset at every level (=padding-left= + negative =text-indent= on =.cm-o-h=), independent of the per-level indent item above.
 *** TODO Heading gestures: tap folds, double tap edits, long-press opens actions
