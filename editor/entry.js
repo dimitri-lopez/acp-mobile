@@ -61,7 +61,8 @@ const theme = EditorView.theme({
 const isMd = path => /\.(md|markdown)$/i.test(path || '');
 
 // create(parent, {doc, path, readOnly, onChange, onSave, onLink(target, path),
-//                 resolveImage(target, path) → url|null, onSnippet(key, text)}) → handle
+//                 resolveImage(target, path) → url|null, onSnippet(key, text),
+//                 paper (read-mode paper: shows year·authors under the title)}) → handle
 function create(parent, opts) {
   opts = opts || {};
   const lang = new Compartment(), ro = new Compartment();
@@ -73,7 +74,7 @@ function create(parent, opts) {
       // Class on .cm-editor via the facet: CodeMirror rewrites the class
       // attribute on focus, so a classList.add would be lost.
       EditorView.editorAttributes.of({ class: 'orgview ' + (md ? 'orgview-md' : 'orgview-org') }),
-      orgLive({ md, resolveImage: t => (opts.resolveImage ? opts.resolveImage(t, path) : null), onLink: t => opts.onLink && opts.onLink(t, path), onAbout: () => opts.onAbout && opts.onAbout(path) }),
+      orgLive({ md, resolveImage: t => (opts.resolveImage ? opts.resolveImage(t, path) : null), onLink: t => opts.onLink && opts.onLink(t, path), onAbout: () => opts.onAbout && opts.onAbout(path), paper: opts.paper }),
       snippets({ md, isMathLine, isVerbatimLine, onExpand: opts.onSnippet }),
     ];
   };

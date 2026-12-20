@@ -131,7 +131,7 @@
     } else if (isLiveDoc(st) && st.path) {
       // 'doc' and 'edit' are one org view (CodeMirror live preview).
       if (edit.path !== st.path) loadEdit(st.path, st.anchor, st);
-      else { document.title = $('edit-title').textContent; rdSetMode(st); if (st.anchor) jumpEdit(st.anchor); refreshEditIfChanged(); }
+      else { document.title = edit.title || edit.name || ''; rdSetMode(st); if (st.anchor) jumpEdit(st.anchor); refreshEditIfChanged(); }
     } else if (st.view === 'doc' && st.path) {
       // Fallback: the Emacs HTML export ({view:'doc', export:true}).
       if (docState.path !== st.path) loadDoc(st.path, st.anchor);
@@ -2881,7 +2881,9 @@
     edit.cm = null;
     rdSetMode({});
     const name = path.split('/').pop();
-    $('edit-title').textContent = name;
+    edit.name = name;
+    edit.title = name;
+    $('edit-title').textContent = '';
     document.title = name;
     editMsg('Opening…');
     const t0 = performance.now();
@@ -2896,13 +2898,14 @@
     edit.real = r.path; edit.version = r.version; edit.saved = r.text;
     edit.readOnly = r.writable === false;
     const title = docTitle(r.text);
-    if (title) { $('edit-title').textContent = title; document.title = title; }
+    if (title) { edit.title = title; document.title = title; }
     $('edit-host').textContent = '';
     rdHideResume();
     const cmOpts = {
       doc: r.text, path: r.path, readOnly: edit.readOnly,
       onChange: onEditChange, onSave: saveEdit, onLink: onEditLink, resolveImage: editImageUrl,
       onAbout: openAbout,
+      paper: !!(st && st.read),
     };
     let cm;
     try {
@@ -2917,6 +2920,7 @@
     edit.cm = cm;
     syncEditChrome();
     syncBarH('edit');
+    bindEditTitle(cm);
     edit.openedMs = Math.round(performance.now() - t0);
     rdSetMode(st || { read: edit.reading, pair: edit.pair });
     rdOpened(r.path, anchor);
@@ -3033,7 +3037,7 @@
   $('edit-more').addEventListener('click', () => {
     if (!edit.path) return;
     const allFolded = edit.cm && edit.cm.view && !!edit.cm.view.dom.querySelector('.cm-foldPlaceholder');
-    menuRows(($('edit-title').textContent || 'Document'), [
+    menuRows((edit.title || edit.name || 'Document'), [
       { ico: 'ⓘ', label: 'About this file', sub: shortPath(edit.real || edit.path), act: openAbout },
       edit.cm && { ico: '☰', label: 'Outline', act: openEditToc },
       edit.reading && !edit.readOnly && { ico: '✎', label: 'Edit', sub: 'leave reading mode', act: editFromReading },
@@ -3091,7 +3095,7 @@
     const vals = key => kws.filter(x => x.k === key).map(x => x.v).filter(Boolean);
     const first = key => (vals(key)[0] || '');
     const base = p.split('/').pop() || 'File';
-    const title = first('title') || (current ? $('edit-title').textContent : '') || base;
+    const title = first('title') || (current ? (edit.title || edit.name) : '') || base;
     const isMd = /\.(md|markdown)$/i.test(p);
     $('about-title').textContent = title;
     $('about-kind').textContent = isMd ? 'markdown' : 'org';
@@ -3155,6 +3159,30 @@
     if (cm.view && cm.view.scrollDOM) bindAutoHide('edit', cm.view.scrollDOM);
     if (cm.view && cm.view.scrollDOM) { cm.view.scrollDOM.addEventListener("scroll", crumbsOnScroll, { passive: true }); setTimeout(updateCrumbs, 300); }
     else { const ta = $('edit-host').querySelector('.edit-fallback'); if (ta) bindAutoHide('edit', ta); }
+  }
+
+  // Header title stays empty until the big #+title (org) or first # heading
+  // (markdown) scrolls up under the overlaid header; then the header shows it.
+  function bindEditTitle(cm) {
+    const sc = cm.view.scrollDOM;
+    if (!sc) return;
+    const md = /\.(md|markdown)$/i.test(edit.path || '');
+    const tl = $('edit-host').querySelector(md ? '.cm-line.cm-o-h' : '.cm-line.cm-o-title');
+    let bottom = null;
+    if (tl) {
+      const scRect = sc.getBoundingClientRect();
+      bottom = tl.getBoundingClientRect().bottom - scRect.top + sc.scrollTop;
+    }
+    const bar = $('edit').querySelector(':scope > .bar');
+    const t = $('edit-title');
+    const sync = () => {
+      if (bottom == null) { const want = edit.title || ''; if (t.textContent !== want) t.textContent = want; return; }
+      const h = (bar && bar.offsetHeight) || 56;
+      const want = sc.scrollTop > bottom - h ? (edit.title || edit.name) : '';
+      if (t.textContent !== want) t.textContent = want;
+    };
+    sc.addEventListener('scroll', sync, { passive: true });
+    sync();
   }
   bindAutoHide('doc', $('doc-scroll'));
   $('toc-fold').addEventListener('click', () => { if (state.view === 'edit' && edit.cm) { edit.cm.foldAll(); closeSheet(); return; } $('doc-body').querySelectorAll('[class*="outline-"]').forEach(d => { if (/\boutline-[2-5]\b/.test(d.className)) d.classList.add('collapsed'); }); closeSheet(); });
@@ -3389,6 +3417,26 @@
     try { AcpMd.renderMathInText(root); } catch (_) { }
   }
 
+  // Org inline markup in a Read-card gist: =verb= and ~code~ become code,
+  // *bold* /italic/ _underline_ +strike+ become emphasis. Math delimiters
+  // stay as text for rdMath (KaTeX) to typeset afterwards. Content is
+  // HTML-escaped first, so nothing from the card can inject markup.
+  function rdOrgInline(s) {
+    s = esc(String(s == null ? '' : s));
+    const keep = [];
+    const hold = html => { keep.push(html); return '\u0000' + (keep.length - 1) + '\u0000'; };
+    // Math first (its contents are literal), then verbatim/code.
+    s = s.replace(/(\\\[[\s\S]+?\\\]|\\\([\s\S]+?\\\)|\$\$[\s\S]+?\$\$|\$[^$\n]+?\$)/g, m => hold(m));
+    s = s.replace(/(^|[\s\-({'"])=([^\s=](?:[^=]*?[^\s=])?)=(?=[\s\-.,;:!?'")}\]]|$)/g, (m, pre, body) => pre + hold('<code>' + body + '</code>'));
+    s = s.replace(/(^|[\s\-({'"])~([^\s~](?:[^~]*?[^\s~])?)~(?=[\s\-.,;:!?'")}\]]|$)/g, (m, pre, body) => pre + hold('<code>' + body + '</code>'));
+    // Emphasis runs last, over the placeholder-masked text.
+    s = s.replace(/(^|[\s\-({'"\u2018\u201c])\*([^\s*](?:[^*]*?[^\s*])?)\*(?=[\s\-.,;:!?'")}\]\u2019\u201d]|$)/g, '$1<strong>$2</strong>');
+    s = s.replace(/(^|[\s\-({'"\u2018\u201c])\/([^\s/](?:[^/]*?[^\s/])?)\/(?=[\s\-.,;:!?'")}\]\u2019\u201d]|$)/g, '$1<em>$2</em>');
+    s = s.replace(/(^|[\s\-({'"\u2018\u201c])_([^\s_](?:[^_]*?[^\s_])?)_(?=[\s\-.,;:!?'")}\]\u2019\u201d]|$)/g, '$1<u>$2</u>');
+    s = s.replace(/(^|[\s\-({'"\u2018\u201c])\+([^\s+](?:[^+]*?[^\s+])?)\+(?=[\s\-.,;:!?'")}\]\u2019\u201d]|$)/g, '$1<s>$2</s>');
+    return s.replace(/\u0000(\d+)\u0000/g, (m, i) => keep[+i]);
+  }
+
   function rdLeft(it) {
     if (it.status !== 'reading' || !it.minutes) return '';
     const f = (it.progress && it.progress.fraction) || 0;
@@ -3417,6 +3465,7 @@
 
   function readCard(it) {
     const open = rd.expanded.has(it.key);
+    const grid = rd.view === 'grid';
     const c = el('div', 'rd-card st-' + it.status + (open ? ' open' : '') + (it.thumb ? ' has-thumb' : ''));
     c.dataset.key = it.key;
     c.setAttribute('role', 'button');
@@ -3425,8 +3474,12 @@
     const left = rdLeft(it);
     const meta = [];
     if (it.year) meta.push('<span class="rd-year">' + esc(it.year) + '</span>');
-    if (it.authors) meta.push('<span class="rd-authors">' + esc(it.authors) + '</span>');
-    if (left) meta.push('<span class="rd-left">' + left + ' min left</span>');
+    if (!grid && it.authors) meta.push('<span class="rd-authors">' + esc(it.authors) + '</span>');
+    if (!grid && left) meta.push('<span class="rd-left">' + left + ' min left</span>');
+    // Gist: grid tiles drop it (the long-press peek has it); a collapsed list
+    // card shows only the ★ headline; an expanded card shows every point.
+    const gist = it.gist || [];
+    const gistPts = grid ? [] : (open ? gist : gist.filter(g => g.label === '★'));
     c.innerHTML =
       '<div class="rd-main">' +
       (it.thumb ? '<div class="rd-thumb"><img src="' + esc(it.thumb) + '" alt="" loading="lazy" decoding="async"></div>' : '') +
@@ -3437,12 +3490,12 @@
           '<button type="button" class="rd-icon rd-more" aria-label="More"><svg><use href="#i-more"/></svg></button>' +
         '</div>' +
         (meta.length ? '<div class="rd-m">' + meta.join('<span class="rd-dot"> · </span>') + '</div>' : '') +
-        (it.gist && it.gist.length ? '<ul class="rd-gist">' + it.gist.map(g => {
-          const tx = '<span class="rd-gtx"><span class="rd-gin">' + esc(g.text || '') + '</span></span>';
+        (gistPts.length ? '<ul class="rd-gist">' + gistPts.map(g => {
+          const tx = '<span class="rd-gtx"><span class="rd-gin">' + rdOrgInline(g.text) + '</span></span>';
           return '<li><span class="rd-sym">' + esc(g.label || '•') + '</span>' + tx + '</li>';
         }).join('') + '</ul>' : '') +
-        (it.gist && it.gist.length ? '<button type="button" class="rd-more-btn" aria-label="' + (open ? 'Fold card' : 'Expand card') + '">' + (open ? 'Less ▴' : 'More ▾') + '</button>' : '') +
-        (open && it.sections && it.sections.length ? '<div class="rd-secs-slot"></div>' : '') +
+        (!grid && gist.length ? '<button type="button" class="rd-more-btn" aria-label="' + (open ? 'Fold card' : 'Expand card') + '">' + (open ? 'Less ▴' : 'More ▾') + '</button>' : '') +
+        (open && !grid && it.sections && it.sections.length ? '<div class="rd-secs-slot"></div>' : '') +
         (it.progress && it.status !== 'unread' ? '<div class="rd-prog"><i style="width:' + pct + '%"></i></div>' : '') +
       '</div></div>';
     for (const sp of c.querySelectorAll('.rd-gtx')) rdMath(sp);
@@ -3502,7 +3555,7 @@
           '<div class="rd-peek-top">' + (it.year ? '<span class="rd-year">' + esc(it.year) + '</span>' : '') + '<div class="rd-peek-t">' + esc(it.title) + '</div></div>' +
           (a ? '<div class="rd-peek-a">' + esc(a) + '</div>' : '') +
           (left ? '<div class="rd-peek-m"><span class="rd-left">' + left + ' min left</span></div>' : '') +
-          (it.gist && it.gist.length ? '<ul class="rd-gist rd-peek-gist">' + it.gist.map(g => '<li><span class="rd-sym">' + esc(g.label || '•') + '</span><span class="rd-gtx"><span class="rd-gin">' + esc(g.text || '') + '</span></span></li>').join('') + '</ul>' : '') +
+          (it.gist && it.gist.length ? '<ul class="rd-gist rd-peek-gist">' + it.gist.map(g => '<li><span class="rd-sym">' + esc(g.label || '•') + '</span><span class="rd-gtx"><span class="rd-gin">' + rdOrgInline(g.text) + '</span></span></li>').join('') + '</ul>' : '') +
           (it.progress && it.status !== 'unread' ? '<div class="rd-prog"><i style="width:' + pct + '%"></i></div>' : '') +
         '</div>' +
         '<div class="rd-peek-acts">' +

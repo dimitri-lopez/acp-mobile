@@ -185,10 +185,21 @@ func TestGistSymbol(t *testing.T) {
 	}{
 		{"The question: does it work?", "?", "does it work?"},
 		{"The problem: \\(R_t\\) was unclear", "?", "\\(R_t\\) was unclear"},
+		{"Problem: fitting MJPs is intractable", "?", "fitting MJPs is intractable"},
 		{"What they did: pooled forecasts", "→", "pooled forecasts"},
 		{"What they built: EpiFilter", "→", "EpiFilter"},
+		{"They did: reparameterized the latent process", "→", "reparameterized the latent process"},
+		{"They compared Cori et al., Wallinga–Teunis", "→", "Cori et al., Wallinga–Teunis"},
+		{"They compiled ten seasons of submissions", "→", "ten seasons of submissions"},
+		{"They ran six filters on weekly ILI+", "→", "six filters on weekly ILI+"},
+		{"They built a tutorial", "→", "a tutorial"},
+		{"They fit the model with PMMH", "→", "the model with PMMH"},
+		{"Method: AlphaEvolve runs an evolutionary loop", "→", "AlphaEvolve runs an evolutionary loop"},
 		{"Headline: no model type was best", "★", "no model type was best"},
 		{"The headline: it works", "★", "it works"},
+		{"Headline result: 40 novel scRNA-seq methods", "★", "40 novel scRNA-seq methods"},
+		{"Result: Google-SAI ensembles ranked first", "★", "Google-SAI ensembles ranked first"},
+		{"Main result: maximum PAL estimators are consistent", "★", "maximum PAL estimators are consistent"},
 		{"Plain bullet without prefix", "•", "Plain bullet without prefix"},
 	}
 	for _, c := range cases {

@@ -37,7 +37,7 @@ type config struct {
 	// /api/capture entries (default "\t", the Inbox template).
 	CaptureKey string `json:"captureKey"`
 	// ReportRoots lists directories scanned for .org reports
-	// (default: ~/src/agent-memory/vps/retros and ~/.hermes/cache/scratch).
+	// (default: ~/src/agent-memory/vps/retros and ~/Dropbox/notes/reports).
 	ReportRoots []reportRoot `json:"reportRoots"`
 	// MarkupDir is where Mark up reports are saved (default
 	// ~/Dropbox/agent-markup); it is always listed as a report root.
