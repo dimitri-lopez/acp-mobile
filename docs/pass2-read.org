@@ -1,0 +1,54 @@
+#+title: Pass 2 — read worker report
+#+area: read
+
+Per item: DONE or NOT DONE, what changed, how verified, uncertainties.
+Screenshots: =~/.hermes/cache/scratch/p2-read-shots/= (both themes).
+
+* 1. Reports is two-thirds agent scratch
+DONE.
+- =reports.go:defaultReportRoots= now returns =~/src/agent-memory/vps/retros= and =~/Dropbox/notes/reports= (scratch dropped).
+- =reports.go:reportExcluded(p, root)= drops any path segment starting with =papers-backup= and hidden dirs inside the scanned root; the root's own hidden ancestor (e.g. =~/.hermes= when scratch is a root) is still honoured. =listReports= passes =root.Path=.
+- =main.go= config comment updated to match.
+- Own =~/.acp-mobile-p2-read/config.json= edited to ={~/Dropbox/notes/reports, ~/src/agent-memory/vps/retros}= (only my state dir; β is the lead's).
+- Tests: =TestDefaultReportRoots=, =TestReportExcluded= (reports_test.go).
+- Verified: =go test ./...= and =go vet ./...= pass; =/api/reports= returns 11 retros, 0 scratch.
+
+* 2. BUG: Gist prefixes still show
+DONE.
+- =read.go:reGistDid/reGistHeadline= widened: "They did/compared/compiled/ran/built/fit/…" → =→=, "Headline result:"/"Result:"/"Main result:" → =★=, "The question/Question/Problem:" → =?=; prefix stripped, colon optional for the verb forms.
+- Client =web/app.js:rdOrgInline= renders org =verb=/~code~ and *bold* /italic/ _underline_ +strike+ in gists (list cards and peek); math stays for KaTeX. Content is escaped first, so no injection.
+- Tests: =TestGistSymbol= extended with the real card shapes from =~/Dropbox/notes/llm-plans/papers/*/card.org=.
+- Verified: =/api/read= shows all 12 papers with =?=,=→=,=★= labels; =wolffram2023= gist now renders =<code>FrozenBaseline</code>=; =go test ./...= passes.
+
+* 3. Read → Cards ~400 px; grid not denser
+DONE.
+- =web/app.js:readCard= shows only the =★= headline when a list card is folded (expansion shows all + sections); grid tiles drop gist, authors and min-left, keeping figure + title + year.
+- =web/app.js:readCard= gates the =rd-secs-slot= (Read first/Questions/For EMBERS) out of grid, so an expanded list card does not leak sections into the grid.
+- Verified: list 13 cards, 12 ★ headlines, 5–6 cards per 384×783 screen; grid 13 tiles, 8 visible (6 full), 0 gists/0 authors/13 years. Screenshots =hermes/pomegranate-read-list.png=, =-read-grid.png=.
+
+* 4. BUG: reading crumbs float over text
+DONE.
+- =web/app.css: #edit > .crumbs= background changed from a fade to =var(--bg)= with a hairline =border-bottom: 1px solid var(--rim)=.
+- Verified: scrolled paper shows a solid crumb bar ("Abstract") with a 1 px bottom border and no text showing through (computed style =rgb(3,4,42) / 1px= hermes, =rgb(14,10,10) / 1px= pomegranate). Screenshots =-paper-scrolled.png=.
+
+* 5. Org view → Title twice at the top
+DONE.
+- =web/app.js:loadEdit= keeps =#edit-title= empty and stores =edit.title/=edit.name=; =web/app.js:bindEditTitle= measures the =#+title= (org) or first heading (markdown) line and reveals the header title once it scrolls under the header; it clears again at the top.
+- =document.title=, the ⋯ menu and the About sheet now read =edit.title= instead of the header element.
+- Verified: at scrollTop 0 =#edit-title= is empty; at 420 px it holds the full title; back at 0 it clears. Screenshots =-paper-top.png= (empty header, big title visible) and =-paper-scrolled.png=.
+
+* 6. Org view → Papers: year and authors under the title
+DONE.
+- =editor/orglive.js:scan= captures =#+author= and =#+date=; =paperMeta/=shortenAuthors= derive "year · First … Last" (same first/last and ellipsis rules as the Read cards); =PaperMetaWidget= renders it under the title line.
+- =entry.js/=web/app.js= thread a =paper= flag (read mode) through =orgLive= so the line shows only for papers opened in read mode.
+- =web/app.css= styles the line in the =pass2-read= section (year accent, authors muted).
+- Verified: =yang2014-filter-comparison= shows "2014 · Yang, Karspeck, Shaman" under the title in both themes; no console errors. Screenshots =-paper-top.png=.
+
+* 7. Org view → --- and -- as dashes
+DONE.
+- =editor/orglive.js:inline= substitutes =---=→=—= and =--=→=–= in org prose, after masking code/verbatim/math/emphasis spans; title/date =#+= lines pass =dashes=false=; tables, horizontal rules and =#+= lines never reach the substitution. Raw at the caret (raw lines skip inline).
+- Verified: "particle filters—a basic particle filter" renders as an em dash; =--= ranges render as en dashes; table separators and =-----= rules are untouched; no console errors. Screenshots =-paper-top.png=.
+
+* Unsure
+- Showing the year·authors line in edit mode (after "Edit" in a paper's ⋯ menu) leaves it visible; a paper opened in read mode keeps it. Minor; the About sheet already shows authors/date for edit-mode inspection.
+- The dash substitution leaves =--= inside emphasis literal (conservative; avoids overlapping CodeMirror mark/replace decorations). Rare in the corpus.
