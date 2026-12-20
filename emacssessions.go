@@ -57,9 +57,9 @@ func bufferTitle(name string) string {
 	return strings.TrimSpace(strings.TrimPrefix(t, "agent:"))
 }
 
-// joinEmacsSessions keeps socket rows that have an agent-shell buffer (or no
-// session id yet: still starting), names them after the buffer and tags the
-// harness. Rows whose buffer is gone (a multiplex left behind) drop out.
+// joinEmacsSessions names socket rows after their agent-shell buffer, tags
+// the harness and marks Emacs-driven turns working. Rows without a buffer
+// (started outside Emacs, or still starting) stay as the socket reports them.
 func joinEmacsSessions(rows []sessionInfo, bufs []emacsSession) []sessionInfo {
 	byID := map[string]emacsSession{}
 	byPid := map[int]emacsSession{}
@@ -78,9 +78,9 @@ func joinEmacsSessions(rows []sessionInfo, bufs []emacsSession) []sessionInfo {
 			b, ok = byID[r.SessionID]
 		}
 		if !ok {
-			if r.SessionID == "" {
-				out = append(out, r) // still starting, or Emacs has no pid for it
-			}
+			// No agent-shell buffer: started outside Emacs, or still
+			// starting. Listed as the socket says; never hidden.
+			out = append(out, r)
 			continue
 		}
 		if r.SessionID == "" {

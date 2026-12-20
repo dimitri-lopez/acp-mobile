@@ -17,12 +17,12 @@ func TestJoinEmacsSessions(t *testing.T) {
 		{Buffer: "*agent: Big*", SessionID: "big", Pid: 5, Harness: "omp"},
 	}
 	got := joinEmacsSessions(rows, bufs)
-	if len(got) != 4 || got[3].SessionID != "big" || got[3].BufferName != "*agent: Big*" || got[0].BufferName != "*agent: Renamed*" || got[0].Harness != "hermes" ||
-		got[1].Pid != 3 || got[2].Harness != "omp-neu" {
+	if len(got) != 5 || got[1].SessionID != "gone" || got[4].SessionID != "big" || got[4].BufferName != "*agent: Big*" || got[0].BufferName != "*agent: Renamed*" || got[0].Harness != "hermes" ||
+		got[2].Pid != 3 || got[3].Harness != "omp-neu" {
 		t.Fatalf("%+v", got)
 	}
-	if got[3].SessionTitle != "Big" {
-		t.Errorf("title %q", got[3].SessionTitle)
+	if got[4].SessionTitle != "Big" {
+		t.Errorf("title %q", got[4].SessionTitle)
 	}
 	if got[0].State != "" {
 		t.Errorf("state %q: not-busy in Emacs must not force idle", got[0].State)
