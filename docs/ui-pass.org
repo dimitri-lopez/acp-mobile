@@ -316,7 +316,7 @@ From markup [[file:~/Dropbox/agent-markup/2026-12-20-023610.org][2026-12-20 02:3
 - Now: each group's vertical line runs past the last row's branch.
 - Default: the line stops at the last row and joins its branch with a rounded corner (└ with the card radius), like a file tree.
 *** TODO No ⋯ on rows anywhere; long-press opens the actions
-- Pin 3: "maybe drop these and have it be the default on long press". Repeated for Reports (markup 2026-12-20 02:55, pin 4: "replace this what long press").
+- Pin 3: "maybe drop these and have it be the default on long press". Repeated for Reports (markup 2026-12-20 02:55, pin 4: "replace this what long press") and Read (markup 2026-12-20 03:09, pin 2: "drop the dots in favor of a long press"; on Read cards long-press already opens the peek, so the peek gains the actions row).
 - Default: remove the ⋯ button from every list row (Live, Needs you, History, Reports, Read); long-press a row opens the same action sheet (haptic tick). Rows gain the width back for title and preview. Header ⋯ buttons stay.
 *** TODO Drop the "one-shot" toggle
 - Markup [[file:~/Dropbox/agent-markup/2026-12-20-025141.org][2026-12-20 02:51]], pin 1: "remind me what one shot does? I think we can probably drop it".
@@ -369,6 +369,13 @@ From markup [[file:~/Dropbox/agent-markup/2026-12-20-025715.org][2026-12-20 02:5
 - Seen in the same screenshot: "=–daemon= <name>=" shows raw equals signs and an en dash; the source is likely =--daemon=<name>= inside verbatim, and the pass 2 dash rendering turned =--= into – before verbatim was recognised.
 - More in the 02:58 screenshot: "=server-socket-dir=/=server-dir=" also shows raw, so two verbatim spans touching a slash or a dash both break; likely the verbatim regex needs a non-word boundary that =/= and =–= are not counted as.
 - Default: reproduce on this file; verbatim/code spans are found before dash replacement and never altered; if the org source itself is malformed (nested =), show it raw.
+
+** Read
+From markup [[file:~/Dropbox/agent-markup/2026-12-20-030948.org][2026-12-20 03:09]] (3 pins; pin 2 merged into the long-press item under Home).
+*** TODO Text-first cards: figures off by default, more of the gist
+- Pin 1: "I feel like we drop the images in the default view and maybe have a toggle or setting somewhere to turn it in?"; pin 3: "we need to show a touch more text on each card to have a gist of what is going on. removing the images will help".
+- Now: each list card has a 120 px figure on the left, so title and ★ line squeeze into ~60% of the width and the ★ line clamps at 2 lines; the Card icon and ⋯ sit in the title row.
+- Default: list cards without the figure: title (2 lines), year · authors, then the ★ headline at full width up to 4 lines; the → line too when it fits. Figures come back with the grid toggle in the header (grid = figure tiles), and a "Figures in list" switch in Appearance for whoever wants both. The Card icon leaves the row (card opens from the paper and from the peek). Aim: 5 papers per screen with more gist each.
 
 ** Reports
 From markup [[file:~/Dropbox/agent-markup/2026-12-20-025544.org][2026-12-20 02:55]] (4 pins; pin 4 merged into the long-press item under Home).
