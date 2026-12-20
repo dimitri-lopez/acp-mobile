@@ -254,6 +254,8 @@ func main() {
 	mux.HandleFunc("/api/sessions", handleSessions)
 	mux.HandleFunc("/api/spawn", handleSpawn)
 	mux.HandleFunc("/api/kill", handleKill)
+	mux.HandleFunc("/api/quit", handleQuit)
+	mux.HandleFunc("/api/restart-emacs", handleRestartEmacs)
 	mux.HandleFunc("/api/submit", handleSubmit)
 	mux.HandleFunc("/api/rename", handleRename)
 	mux.HandleFunc("/api/remark", handleRemark)
@@ -276,6 +278,7 @@ func main() {
 	mux.HandleFunc("/files/read", handleFileRead)
 	registerUsageRoutes(mux)
 	startUsage()
+	startEmacsPidLoop()
 
 	// CSRF protection via Sec-Fetch-Site headers
 	cop := http.NewCrossOriginProtection()
