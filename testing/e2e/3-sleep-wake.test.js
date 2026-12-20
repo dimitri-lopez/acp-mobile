@@ -59,8 +59,10 @@ const setVis = (page, v) => page.evaluate(v => {
     for (let i = 1; i < samples.length; i++) if (Math.abs(samples[i] - samples[i - 1]) > 2) moves++;
     console.log('after', JSON.stringify(after), 'atBottom=' + snap.atBottom, 'scrollMoves=' + moves, 'scrollTop=' + snap.st);
 
-    const sameItem = before.index >= 0 && after.index >= 0 && Math.abs(after.index - before.index) <= 1;
-    check(sameItem, 'same item still at top after wake (item ' + before.index + ' -> ' + after.index + ')');
+    // Compare by model id: a reconnect may render fewer earlier items above it.
+    const sameItem = before.iid != null && after.iid != null ? Math.abs(after.iid - before.iid) <= 1
+      : before.index >= 0 && after.index >= 0 && Math.abs(after.index - before.index) <= 1;
+    check(sameItem && after.text === before.text, 'same item still at top after wake (iid ' + before.iid + ' -> ' + after.iid + ', "' + after.text.slice(0, 30) + '")');
     check(moves <= 2, 'no smooth/long scroll during restore (' + moves + ' scroll moves)');
     await c.shot(page, '3-sleep-wake.png');
     check(errs.length === 0, 'no page errors ' + JSON.stringify(errs));

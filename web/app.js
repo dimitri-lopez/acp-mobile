@@ -939,6 +939,12 @@
     }
     if (lastWasPerm) setBusy(true);
     chat.renderFrom = lastTurnStart();
+    // Restoring a spot in an earlier turn (wake, reconnect, return to a
+    // snapshot): render back to the start of that turn, or the anchor item
+    // is missing and the restore falls back to the bottom.
+    const pa = chat.pendingAnchor;
+    if (pa && !pa.bottom && pa.itemId >= 0 && pa.itemId < chat.renderFrom && pa.itemId < chat.items.length)
+      chat.renderFrom = turnStartBefore(pa.itemId + 1, 1);
     chat.snapShown = false;
     renderAll();
     syncAtBottom(); // renderAll swapped content under an unchanged scrollTop

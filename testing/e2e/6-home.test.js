@@ -31,8 +31,13 @@ const c = require('./common');
 
     // Live rows render: match by the title each fixture sets.
     const titles = ['Long test thread', 'Short idle thread', 'Looks busy thread', 'Working thread'];
+    // Needs-you shows 3 rows then "+N more"; expand it. Titles carry a project
+    // chip after the text, so read the title's own text nodes only.
+    await page.evaluate(() => { const m = document.querySelector('#dash-live .needs-more'); if (m) m.click(); });
+    await c.sleep(300);
     const found = await page.evaluate(() => {
-      const txt = [...document.querySelectorAll('#dash-live .srow .t, #dash-live .card.needs .t')].map(e => e.textContent.trim());
+      const txt = [...document.querySelectorAll('#dash-live .srow .t')]
+        .map(e => [...e.childNodes].filter(n => n.nodeType === 3).map(n => n.textContent).join('').trim());
       return txt;
     });
     console.log('row titles', JSON.stringify(found));

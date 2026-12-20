@@ -72,7 +72,9 @@ const topItem = page => page.evaluate(() => {
   for (let i = 0; i < items.length; i++) {
     const r = items[i].getBoundingClientRect();
     if (r.bottom > tr.top + 2 && r.top < tr.bottom - 2) {
-      return { index: i, count: items.length, text: (items[i].textContent || '').replace(/\s+/g, ' ').trim().slice(0, 60) };
+      // iid is the model id (stable when fewer earlier items are rendered);
+      // index is the DOM position (shifts when they are).
+      return { index: i, iid: items[i].dataset.iid != null ? +items[i].dataset.iid : null, count: items.length, text: (items[i].textContent || '').replace(/\s+/g, ' ').trim().slice(0, 60) };
     }
   }
   return { index: -1, count: items.length, text: '' };
