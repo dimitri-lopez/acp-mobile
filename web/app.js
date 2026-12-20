@@ -2385,11 +2385,18 @@
       b.addEventListener('click', () => { $('new-cwd').value = c; });
       chips.appendChild(b);
     }
-    // Harness pick: the server can only start Hermes today (handleSpawn).
-    $('new-harness').querySelectorAll('button').forEach(x => x.classList.toggle('on', x.dataset.v === 'hermes'));
+    // Harness pick, remembered per device (handleSpawn maps it to an agent-shell config).
+    const hv = localStorage.getItem('acp-new-harness') || 'hermes';
+    $('new-harness').querySelectorAll('button').forEach(x => x.classList.toggle('on', x.dataset.v === hv));
     setTimeout(() => openSheet('sheet-new'), 30);
   }
   $('dock-new').addEventListener('click', () => openNewAgent());
+  $('new-harness').addEventListener('click', e => {
+    const b = e.target.closest('button[data-v]');
+    if (!b) return;
+    $('new-harness').querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b));
+    localStorage.setItem('acp-new-harness', b.dataset.v);
+  });
   $('new-submit').addEventListener('click', async () => {
     const cwd = $('new-cwd').value.trim() || '~';
     const task = $('new-task').value.trim();
@@ -2397,7 +2404,8 @@
     btn.disabled = true;
     const before = new Set(sessions.map(s => s.pid));
     try {
-      const r = await api('api/spawn', { cwd });
+      const hb = $('new-harness').querySelector('button.on');
+      const r = await api('api/spawn', { cwd, harness: hb ? hb.dataset.v : 'hermes' });
       const recent = JSON.parse(localStorage.getItem('acp-recent-cwds') || '[]').filter(c => c !== r.cwd);
       localStorage.setItem('acp-recent-cwds', JSON.stringify([r.cwd, ...recent].slice(0, 6)));
       $('new-task').value = '';

@@ -223,20 +223,32 @@ func handleCapture(w http.ResponseWriter, r *http.Request) {
 // run-at-time so emacsclient returns immediately and the daemon never blocks
 // on the agent handshake; save-window-excursion keeps the user's frames as
 // they were.
-func spawnElisp(dir string) string {
+// spawnHarnesses maps the app's harness choice to agent-shell config
+// identifiers (agent-shell--resolved-agent-configs). Only harnesses that
+// acp-multiplex wraps (dl/agent-mobile-multiplex-commands) show on the phone.
+var spawnHarnesses = map[string]string{"hermes": "hermes", "omp": "omp", "omp-neu": "omp-neu"}
+
+func spawnElisp(dir, harness string) string {
+	ident, ok := spawnHarnesses[harness]
+	if !ok {
+		ident = "hermes"
+	}
 	return fmt.Sprintf(`(progn
   (run-at-time 0 nil
-    (lambda (dir)
+    (lambda (dir ident)
       (condition-case err
           (let ((default-directory (file-name-as-directory dir)))
             ;; Doom loads agent-shell lazily: a fresh daemon lacks agent-shell-start.
             (require 'agent-shell)
             (require 'agent-shell-hermes nil t)
-            (save-window-excursion
-              (agent-shell-start :config (agent-shell-hermes-make-agent-config))))
+            (let ((config (or (seq-find (lambda (c) (eq (map-elt c :identifier) ident))
+                                        (agent-shell--resolved-agent-configs))
+                              (agent-shell-hermes-make-agent-config))))
+              (save-window-excursion
+                (agent-shell-start :config config))))
         (error (message "acp-mobile spawn failed: %%S" err))))
-    %s)
-  t)`, elispString(dir))
+    %s '%s)
+  t)`, elispString(dir), ident)
 }
 
 func expandHome(p string) string {
@@ -253,7 +265,8 @@ func handleSpawn(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
-		Cwd string `json:"cwd"`
+		Cwd     string `json:"cwd"`
+		Harness string `json:"harness"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeJSONError(w, http.StatusBadRequest, "invalid request body")
@@ -276,7 +289,7 @@ func handleSpawn(w http.ResponseWriter, r *http.Request) {
 
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
-	out, err := runEmacs(ctx, spawnElisp(cwd))
+	out, err := runEmacs(ctx, spawnElisp(cwd, req.Harness))
 	if err != nil {
 		log.Printf("spawn: %v: %s", err, out)
 		writeJSONError(w, http.StatusBadGateway, fmt.Sprintf("%v: %s", err, strings.TrimSpace(string(out))))
