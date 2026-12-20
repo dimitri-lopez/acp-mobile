@@ -32,7 +32,7 @@
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
   <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
-  <symbol id="i-capture" viewBox="0 0 24 24"><path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16v4z M13.5 6.5l4 4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-inbox" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></g></symbol>
   <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></symbol>
   <symbol id="i-send" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></symbol>
   <symbol id="i-stop" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="2" fill="currentColor"/></symbol>
@@ -66,7 +66,6 @@
         <h1>Home</h1>
         <div class="bar-sub" id="dash-sub">Loading…</div>
       </div>
-      <button class="icon-btn" id="dash-capture" aria-label="Quick capture"><svg><use href="#i-capture"/></svg></button>
     </header>
     <div class="pull-indicator" id="dash-pull"><span>Release for sessions waiting on you</span></div>
     <main id="dash-list" class="scroll">
@@ -93,9 +92,9 @@
       </section>
     </main>
     <footer class="dock">
-      <button class="dock-btn" id="dock-reports"><svg><use href="#i-doc"/></svg>Reports</button>
-      <button class="dock-btn" id="dock-read"><svg><use href="#i-book"/></svg>Read</button>
-      <button class="dock-btn" id="dock-capture"><svg><use href="#i-capture"/></svg>Capture</button>
+      <button class="dock-btn" id="dock-reports"><svg><use href="#i-doc"/></svg><span class="lbl">Reports</span></button>
+      <button class="dock-btn" id="dock-read"><svg><use href="#i-book"/></svg><span class="lbl">Read</span></button>
+      <button class="dock-btn" id="dock-capture"><svg><use href="#i-inbox"/></svg><span class="lbl">Capture</span></button>
       <button class="dock-btn primary" id="dock-new" aria-label="New agent"><svg><use href="#i-plus"/></svg><span class="lbl">New</span></button>
     </footer>
   </section>
@@ -137,7 +136,6 @@
     <header class="bar">
       <button class="icon-btn" id="reports-back" aria-label="Back"><svg><use href="#i-back"/></svg></button>
       <div class="bar-title"><h1>Reports</h1><div class="bar-sub" id="reports-sub">.org files, newest first</div></div>
-      <button class="icon-btn" id="reports-capture" aria-label="Quick capture"><svg><use href="#i-capture"/></svg></button>
     </header>
     <div class="filter rep-bar"><input id="reports-filter" type="search" placeholder="Filter" autocapitalize="off" spellcheck="false"><button type="button" class="rep-sort" id="reports-sort" aria-label="Sort order"><span id="reports-sort-label">Changed</span></button></div>
     <main id="reports-list" class="scroll"></main>
@@ -149,7 +147,6 @@
       <button class="icon-btn" id="read-back" aria-label="Back"><svg><use href="#i-back"/></svg></button>
       <div class="bar-title"><h1>Read</h1><div class="bar-sub" id="read-sub">Papers</div></div>
       <button class="icon-btn" id="read-view" aria-label="Grid view"><svg><use href="#i-grid"/></svg></button>
-      <button class="icon-btn" id="read-capture" aria-label="Quick capture"><svg><use href="#i-capture"/></svg></button>
     </header>
     <main id="read-list" class="scroll"></main>
   </section>

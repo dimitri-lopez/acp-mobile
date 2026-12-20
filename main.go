@@ -424,6 +424,11 @@ func main() {
 	// ~1 s cold, so /api/reports serves the last scan from memory.
 	startReportsCache()
 
+	// Keep the session probe warm: dialing every multiplex socket and reading
+	// its replay costs ~0.6 s, so /api/sessions serves the last scan from
+	// memory and the refresher re-probes on socket mtime changes.
+	startSessionsCache()
+
 	// Listen on localhost
 	go func() {
 		log.Fatal(makeServer(fmt.Sprintf("127.0.0.1:%s", port)).ListenAndServe())
@@ -549,9 +554,10 @@ func handleSessions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
-	defer cancel()
-	sessions := probeAll(ctx)
+	// The expensive part (dialing every socket and reading its replay) runs
+	// in the background refresher (sessions.go); the request only enriches
+	// the cached probe with pending-resume matches, titles and summaries.
+	sessions := cachedProbe()
 	matchPendingResumes(r.Context(), sessions)
 	fillHermesTitles(r.Context(), sessions)
 	attachSessionSummaries(r.Context(), sessions)
@@ -565,8 +571,12 @@ func handleSessions(w http.ResponseWriter, r *http.Request) {
 // probeAll probes every acp-multiplex socket in parallel; sockets that do
 // not answer before ctx ends are reported with pid and mtime only.
 func probeAll(ctx context.Context) []sessionInfo {
-	socks := discoverSockets()
+	return probeSockets(ctx, discoverSockets())
+}
 
+// probeSockets probes the given sockets in parallel; sockets that do not
+// answer before ctx ends are reported with pid and mtime only.
+func probeSockets(ctx context.Context, socks []socketEntry) []sessionInfo {
 	type result struct {
 		info sessionInfo
 		ok   bool

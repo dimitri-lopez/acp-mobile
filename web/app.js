@@ -211,6 +211,10 @@
     think: '<circle cx="6" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="18" cy="12" r="1"/>',
     dot: '<circle cx="12" cy="12" r="4" fill="currentColor" stroke="none"/>',
     ring: '<circle cx="12" cy="12" r="4.5"/>',
+    inbox: '<path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/>',
+    markup: '<path d="M12 21s-6-5.6-6-11a6 6 0 0 1 12 0c0 5.4-6 11-6 11z"/><path d="M10 10h4"/>',
+    export: '<path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/><path d="M12 11v6"/><path d="m9 14 3 3 3-3"/>',
+    fold: '<path d="m7 9 5 5 5-5"/>',
   };
   const GLYPH_ICON = { '✎': 'edit', '✐': 'edit', '⧉': 'copy', '❏': 'copy', '↗': 'ext', '✕': 'x', 'ⓘ': 'info', '✓': 'check',
     '↻': 'refresh', '↺': 'refresh', '⚑': 'flag', '⌕': 'search', '☰': 'list', '▤': 'file', '›': 'right', '▸': 'right', '▾': 'down',
@@ -242,6 +246,9 @@
 
   let sessions = [];
   let sessionsLoadedAt = 0;
+  // The last /api/sessions response, mirrored to localStorage so the status
+  // line and list paint instantly on boot (before the first fetch returns).
+  const SESS_LS = 'acp-sessions-cache';
 
   function sessionName(s) {
     if (s.sessionTitle) return s.sessionTitle;
@@ -268,6 +275,7 @@
     refreshing = api('api/sessions').then(d => {
       sessions = d.sessions || [];
       sessionsLoadedAt = Date.now();
+      try { localStorage.setItem(SESS_LS, JSON.stringify({ sessions, at: sessionsLoadedAt })); } catch (_) { /* quota: best effort */ }
       // Whatever is open right now counts as read.
       if (chat.pid) markViewed(sessions.find(s => s.pid === chat.pid));
       renderDash();
@@ -328,22 +336,22 @@
   }
 
   // === pass-home: status line (symbols + colour) ===
-  // ● working (accent, pulsing) · ⚑ needs you (warn; tap opens Waiting) ·
-  // ○ live · ⚡ highest usage pool % when >= 40%. Zeros are hidden.
+  // Words, not bare numbers: "7 unread · 1 working · Personal 62%". Zero
+  // counts and the total are hidden; each part stays tappable (unread →
+  // waiting sheet, pool → usage sheet).
   function dashStatus() {
     const sub = $('dash-sub');
     if (!sub) return;
     const ord = ordered();
     if (!ord.length) { sub.textContent = sessionsLoadedAt ? 'No sessions' : 'Loading…'; return; }
     const working = ord.filter(s => s.state === 'working').length;
-    const waiting = ord.filter(needsYou).length;
-    let h = '';
-    if (waiting) h += '<button type="button" class="st st-need" id="st-need" aria-label="' + waiting + ' need you"><i class="st-d"></i>' + waiting + '<span class="st-w"> need you</span></button>';
-    if (working) h += '<button type="button" class="st st-work" id="st-work" aria-label="' + working + ' working"><i class="st-d"></i>' + working + '<span class="st-w"> working</span></button>';
-    h += '<span class="st st-live" aria-label="' + ord.length + ' live"><i class="st-d"></i>' + ord.length + '<span class="st-w"> live</span></span>';
+    const unread = ord.filter(needsYou).length;
+    const parts = [];
+    if (unread) parts.push('<button type="button" class="st st-need" id="st-need" aria-label="' + unread + ' unread">' + unread + ' unread</button>');
+    if (working) parts.push('<button type="button" class="st st-work" id="st-work" aria-label="' + working + ' working">' + working + ' working</button>');
     const mx = usMaxPct();
-    if (mx && mx.pct >= 40) h += '<button type="button" class="st st-pool lv' + usLevel(mx.pct) + '" id="st-pool" aria-label="highest usage pool ' + usPct(mx.pct) + '">' + esc(mx.short || 'usage') + ' ' + usPct(mx.pct) + '</button>';
-    sub.innerHTML = h;
+    if (mx && mx.pct >= 40) parts.push('<button type="button" class="st st-pool lv' + usLevel(mx.pct) + '" id="st-pool" aria-label="highest usage pool ' + usPct(mx.pct) + '">' + esc(mx.short || 'usage') + ' ' + usPct(mx.pct) + '</button>');
+    sub.innerHTML = parts.join('<span class="st-sep">·</span>');
     const need = $('st-need'); if (need) need.addEventListener('click', e => { e.stopPropagation(); openWaiting(); });
     const work = $('st-work'); if (work) work.addEventListener('click', e => { e.stopPropagation(); $('dash-list').scrollTo({ top: 0, behavior: 'smooth' }); });
     const pool = $('st-pool'); if (pool) pool.addEventListener('click', e => { e.stopPropagation(); usageSheet(); openSheet('sheet-usage'); if (!us.data) usageLoad(false); });
@@ -487,29 +495,43 @@
 
   // --------------------------------------------------------------- menus
 
+  function menuRow(r) {
+    if (r.html) {
+      const d = el('div', r.cls || '');
+      d.innerHTML = r.html;
+      if (r.mount) r.mount(d);
+      return d;
+    }
+    const b = el('button', 'row' + (r.danger ? ' danger' : ''));
+    b.innerHTML = '<span class="ico">' + icoHTML(r.ico || '') + '</span><span class="lbl">' + esc(r.label) +
+      (r.sub ? '<small>' + esc(r.sub) + '</small>' : '') + '</span>' + (r.val ? '<span class="val">' + esc(r.val) + '</span>' : '');
+    b.addEventListener('click', () => {
+      if (r.keep) { r.act(); return; }
+      closeSheetNow();
+      if (history.state && history.state.sheet === undefined) { /* already cleared */ }
+      r.act();
+    });
+    return b;
+  }
+
   function menuRows(title, rows) {
     $('menu-title').textContent = title;
     const list = $('menu-list');
     list.textContent = '';
     for (const r of rows) {
       if (!r) continue;
-      if (r.html) {
-        const d = el('div', r.cls || '');
-        d.innerHTML = r.html;
-        if (r.mount) r.mount(d);
-        list.appendChild(d);
+      if (r.more) {
+        // Rare items behind a "More…" row that expands in place.
+        const b = el('button', 'row row-more');
+        b.innerHTML = '<span class="ico">' + icoHTML('fold') + '</span><span class="lbl">More…</span>';
+        b.addEventListener('click', () => {
+          b.remove();
+          for (const m of r.more) if (m) list.appendChild(menuRow(m));
+        });
+        list.appendChild(b);
         continue;
       }
-      const b = el('button', 'row' + (r.danger ? ' danger' : ''));
-      b.innerHTML = '<span class="ico">' + icoHTML(r.ico || '') + '</span><span class="lbl">' + esc(r.label) +
-        (r.sub ? '<small>' + esc(r.sub) + '</small>' : '') + '</span>' + (r.val ? '<span class="val">' + esc(r.val) + '</span>' : '');
-      b.addEventListener('click', () => {
-        if (r.keep) { r.act(); return; }
-        closeSheetNow();
-        if (history.state && history.state.sheet === undefined) { /* already cleared */ }
-        r.act();
-      });
-      list.appendChild(b);
+      list.appendChild(menuRow(r));
     }
     openSheet('sheet-menu');
   }
@@ -2018,10 +2040,12 @@
     rows.push({ ico: '❏', label: 'Reports', act: () => navigate({ view: 'reports' }) });
     rows.push({ ico: '+', label: 'New agent here', sub: shortPath(chat.cwd), act: () => openNewAgent(chat.cwd) });
     rows.push({ ico: '✎', label: 'Rename session', act: renameChat });
-    rows.push({ ico: '⚑', label: 'Quick capture', act: openCapture });
-    rows.push({ ico: '✐', label: 'Mark up', sub: 'pin and draw on this screen, send it to an agent', act: startMarkup });
-    rows.push({ ico: '↻', label: 'Reconnect', act: () => { const pid = chat.pid; disconnectChat(); openChat(pid); } });
+    rows.push({ ico: 'inbox', label: 'Quick capture', act: openCapture });
+    rows.push({ ico: 'markup', label: 'Mark up', sub: 'pin and draw on this screen, send it to an agent', act: startMarkup });
     if (s.sessionId || s.bufferName) rows.push({ ico: '✕', label: 'Close session', danger: true, act: () => killSession(s) });
+    rows.push({ more: [
+      { ico: 'refresh', label: 'Reconnect', act: () => { const pid = chat.pid; disconnectChat(); openChat(pid); } },
+    ] });
     menuRows(chat.title || 'Session', rows);
   }
   function pickFrom(title, options, onPick) {
@@ -2057,7 +2081,7 @@
     } finally { btn.disabled = false; }
   }
   $('capture-submit').addEventListener('click', submitCapture);
-  for (const id of ['dash-capture', 'dock-capture', 'reports-capture', 'read-capture']) if ($(id)) $(id).addEventListener('click', openCapture);
+  $('dock-capture').addEventListener('click', openCapture);
 
   // ----------------------------------------------------------- new agent
 
@@ -3008,18 +3032,20 @@
   });
   $('edit-more').addEventListener('click', () => {
     if (!edit.path) return;
+    const allFolded = edit.cm && edit.cm.view && !!edit.cm.view.dom.querySelector('.cm-foldPlaceholder');
     menuRows(($('edit-title').textContent || 'Document'), [
       { ico: 'ⓘ', label: 'About this file', sub: shortPath(edit.real || edit.path), act: openAbout },
       edit.cm && { ico: '☰', label: 'Outline', act: openEditToc },
       edit.reading && !edit.readOnly && { ico: '✎', label: 'Edit', sub: 'leave reading mode', act: editFromReading },
       edit.cm && { ico: '⌕', label: 'Search', act: () => edit.cm.search() },
-      edit.cm && { ico: '▸', label: 'Fold all headings', act: () => edit.cm.foldAll() },
-      edit.cm && { ico: '▾', label: 'Unfold all', act: () => edit.cm.unfoldAll() },
-      { ico: '❏', label: 'Rendered export', sub: 'Emacs HTML export (slow, read-only)', act: () => navigate({ view: 'doc', path: edit.real || edit.path, export: true }) },
-      { ico: '↻', label: 'Reload from disk', act: () => { if (edit.dirty && !confirm('Drop unsaved edits?')) return; const p = edit.path; edit.dirty = false; edit.path = null; loadEdit(p); } },
-      { ico: '✎', label: 'Quick capture', act: () => openCapture() },
-      { ico: '✐', label: 'Mark up', sub: 'pin and draw on this screen, send it to an agent', act: startMarkup },
+      edit.cm && { ico: 'fold', label: allFolded ? 'Unfold all headings' : 'Fold all headings', act: () => (allFolded ? edit.cm.unfoldAll() : edit.cm.foldAll()) },
+      { ico: 'inbox', label: 'Quick capture', act: () => openCapture() },
+      { ico: 'markup', label: 'Mark up', sub: 'pin and draw on this screen, send it to an agent', act: startMarkup },
       { ico: '⧉', label: 'Copy path', sub: shortPath(edit.real || edit.path), act: () => navigator.clipboard.writeText(edit.real || edit.path).then(() => toast('Copied'), () => toast('Copy failed', true)) },
+      { more: [
+        { ico: 'export', label: 'Rendered export', sub: 'Emacs HTML export (slow, read-only)', act: () => navigate({ view: 'doc', path: edit.real || edit.path, export: true }) },
+        { ico: 'refresh', label: 'Reload from disk', act: () => { if (edit.dirty && !confirm('Drop unsaved edits?')) return; const p = edit.path; edit.dirty = false; edit.path = null; loadEdit(p); } },
+      ] },
     ]);
   });
   function openEditToc() {
@@ -3137,7 +3163,7 @@
     menuRows(($('doc-title').textContent || 'Document'), [
       { ico: '☰', label: 'Outline', act: openToc },
       docState.path && { ico: '✎', label: 'Edit', act: () => openDoc(docState.path) },
-      { ico: '✎', label: 'Quick capture', act: () => openCapture() },
+      { ico: 'inbox', label: 'Quick capture', act: () => openCapture() },
       { ico: '⧉', label: 'Copy path', sub: shortPath(docState.path || ''), act: () => navigator.clipboard.writeText(docState.path || '').then(() => toast('Copied'), () => toast('Copy failed', true)) },
     ]);
   });
@@ -3878,6 +3904,22 @@
   }
   $('dash-list').addEventListener('scroll', () => { if (!hh.loading) requestAnimationFrame(hhMaybeMore); }, { passive: true });
 
+  // pass2-global: the dock hides on scroll down and returns on scroll up,
+  // matching the doc header auto-hide.
+  (function dockAutoHide() {
+    const dock = document.querySelector('#dash .dock');
+    const sc = $('dash-list');
+    if (!dock || !sc) return;
+    let last = 0;
+    sc.addEventListener('scroll', () => {
+      const y = sc.scrollTop, dy = y - last;
+      if (y <= 12) dock.classList.remove('dock-hidden');
+      else if (dy > 6) dock.classList.add('dock-hidden');
+      else if (dy < -6) dock.classList.remove('dock-hidden');
+      if (Math.abs(dy) > 2 || y <= 12) last = y;
+    }, { passive: true });
+  })();
+
   let hhTimer = null;
   $('hh-q').addEventListener('input', () => {
     $('hh-clear').hidden = !$('hh-q').value;
@@ -4356,6 +4398,16 @@
   const last = [...params.keys()].length ? null : savedState();
   history.replaceState({ view: 'dash' }, '');
   if (last && last.dash) requestAnimationFrame(() => { $('dash-list').scrollTop = last.dash; });
+  // Paint the last known sessions immediately so the status line (and list)
+  // do not wait on the first /api/sessions round-trip.
+  try {
+    const c = JSON.parse(localStorage.getItem(SESS_LS) || 'null');
+    if (c && Array.isArray(c.sessions)) {
+      sessions = c.sessions;
+      sessionsLoadedAt = c.at || 0;
+      renderDash();
+    }
+  } catch (_) { /* ignore a corrupt cache */ }
   refreshSessions().then(() => {
     if (last && last.st && last.st.view !== 'dash') {
       const st = last.st;
