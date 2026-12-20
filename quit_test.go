@@ -24,11 +24,35 @@ func quitPost(body string) (int, map[string]interface{}) {
 // stubQuitEnv stubs the quit-specific globals for a test and restores them.
 func stubQuitEnv(t *testing.T, procCheck func(int) bool, signal func(int) error) {
 	t.Helper()
-	origCheck, origSignal, origWait := emacsProcessIsDaemon, signalEmacsUSR2, quitStep3Wait
+	origCheck, origSignal, origWait, origUse := emacsProcessIsDaemon, signalEmacsUSR2, quitStep3Wait, quitUseUSR2
 	emacsProcessIsDaemon = procCheck
 	signalEmacsUSR2 = signal
 	quitStep3Wait = 0
-	t.Cleanup(func() { emacsProcessIsDaemon, signalEmacsUSR2, quitStep3Wait = origCheck, origSignal, origWait })
+	quitUseUSR2 = true
+	t.Cleanup(func() {
+		emacsProcessIsDaemon, signalEmacsUSR2, quitStep3Wait, quitUseUSR2 = origCheck, origSignal, origWait, origUse
+	})
+}
+
+// By default SIGUSR2 is never sent (it kills a stuck daemon on this build):
+// a step-2 timeout offers the confirmed restart instead.
+func TestHandleQuitDefaultNeverSignals(t *testing.T) {
+	t.Setenv("ACP_MOBILE_STATE_DIR", t.TempDir())
+	signalled := 0
+	stubQuitEnv(t, func(int) bool { return true }, func(pid int) error { signalled = pid; return nil })
+	quitUseUSR2 = false
+	stubEmacs(t, func(expr string) (string, error) { return "", context.DeadlineExceeded })
+	emacsPIDMu.Lock()
+	emacsPID = 9999
+	emacsPIDMu.Unlock()
+	defer func() { emacsPIDMu.Lock(); emacsPID = 0; emacsPIDMu.Unlock() }()
+	rec := postJSON(handleQuit, `{}`)
+	if signalled != 0 {
+		t.Fatalf("signalled pid %d", signalled)
+	}
+	if !strings.Contains(rec.Body.String(), `"needsRestart":true`) {
+		t.Errorf("no restart offer: %s", rec.Body)
+	}
 }
 
 func stepByID(m map[string]interface{}, id string) map[string]interface{} {

@@ -96,6 +96,9 @@ var signalEmacsUSR2 = func(pid int) error {
 	return proc.Signal(syscall.SIGUSR2)
 }
 
+// quitUseUSR2 enables step 3 (ACP_MOBILE_QUIT_USR2=1). See handleQuit.
+var quitUseUSR2 = os.Getenv("ACP_MOBILE_QUIT_USR2") == "1"
+
 // quitStep3Wait is the pause after SIGUSR2 before asking the daemon again.
 var quitStep3Wait = time.Second
 
@@ -163,10 +166,17 @@ func handleQuit(w http.ResponseWriter, r *http.Request) {
 		steps = append(steps, quitStep{ID: "quit", Label: "Emacs answered", Status: "failed", Note: "keyboard-quit timed out"})
 	}
 
-	// Step 3: only if step 2 timed out, SIGUSR2 + top-level.
+	// Step 3: only if step 2 timed out, SIGUSR2 + top-level. Off unless
+	// quitUseUSR2: on this Emacs 30.2 build a SIGUSR2 during a stuck loop
+	// kills the daemon (tested with the default debug-on-event 'sigusr2),
+	// which would be a restart nobody confirmed. Without it, a timeout goes
+	// straight to the confirmed Restart Emacs offer.
 	restart := false
 	if answered {
 		steps = append(steps, quitStep{ID: "usr2", Label: "Emacs unstuck (SIGUSR2)", Status: "notneeded"})
+	} else if !quitUseUSR2 {
+		steps = append(steps, quitStep{ID: "usr2", Label: "Emacs still stuck", Status: "failed", Note: "restart Emacs to recover"})
+		restart = true
 	} else {
 		emacsPIDMu.Lock()
 		pid := emacsPID
