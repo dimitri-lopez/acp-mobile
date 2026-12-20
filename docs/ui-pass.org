@@ -318,6 +318,14 @@ From markup [[file:~/Dropbox/agent-markup/2026-12-20-023610.org][2026-12-20 02:3
 *** TODO No ⋯ on rows; long-press opens the actions
 - Pin 3: "maybe drop these and have it be the default on long press".
 - Default: remove the ⋯ button from Live and Needs-you rows; long-press a row opens the same action sheet (haptic tick). Rows gain the width back for title and preview.
+*** TODO Drop the "one-shot" toggle
+- Markup [[file:~/Dropbox/agent-markup/2026-12-20-025141.org][2026-12-20 02:51]], pin 1: "remind me what one shot does? I think we can probably drop it".
+- Now: History hides sessions started with =hermes chat --oneshot= (agent test runs, not his); the chip shows them again.
+- Default: remove the chip; one-shot sessions stay hidden from History, still findable by search.
+*** TODO A small glyph per session for visual distinction
+- Same markup, pin 2: "I feel like session titles would help with an ascii icon each as a little more visual distinction".
+- Now: rows are text only; two live sessions are both "EMBERS preprint".
+- Default: one monochrome glyph before each title (from a fixed set like ◆ ▲ ● ■ ◇ △ ○ □ ✦ ⬡), stable per session id, coloured by project; same glyph in Live, History, the chat header and the pager dots. No emoji. Ask: pick by project (all EMBERS sessions share one) or per session? Default: per session, colour by project.
 *** TODO Dock buttons evenly spaced
 - Overall note: "the buttons at the bottom are weirdly spaced too".
 - Now: Reports, Read, Capture are equal width; New is narrower and its label sits lower.
