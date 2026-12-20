@@ -315,9 +315,9 @@ From markup [[file:~/Dropbox/agent-markup/2026-12-20-023610.org][2026-12-20 02:3
 - Pin 1: "The bottom should be curved into the last one rather than this dangling ting".
 - Now: each group's vertical line runs past the last row's branch.
 - Default: the line stops at the last row and joins its branch with a rounded corner (└ with the card radius), like a file tree.
-*** TODO No ⋯ on rows; long-press opens the actions
-- Pin 3: "maybe drop these and have it be the default on long press".
-- Default: remove the ⋯ button from Live and Needs-you rows; long-press a row opens the same action sheet (haptic tick). Rows gain the width back for title and preview.
+*** TODO No ⋯ on rows anywhere; long-press opens the actions
+- Pin 3: "maybe drop these and have it be the default on long press". Repeated for Reports (markup 2026-12-20 02:55, pin 4: "replace this what long press").
+- Default: remove the ⋯ button from every list row (Live, Needs you, History, Reports, Read); long-press a row opens the same action sheet (haptic tick). Rows gain the width back for title and preview. Header ⋯ buttons stay.
 *** TODO Drop the "one-shot" toggle
 - Markup [[file:~/Dropbox/agent-markup/2026-12-20-025141.org][2026-12-20 02:51]], pin 1: "remind me what one shot does? I think we can probably drop it".
 - Now: History hides sessions started with =hermes chat --oneshot= (agent test runs, not his); the chip shows them again.
@@ -340,6 +340,22 @@ From markup [[file:~/Dropbox/agent-markup/2026-12-20-023610.org][2026-12-20 02:3
 - Default: four equal columns, same height, icon and label aligned on one baseline; New keeps only its accent colour.
 
 ** Reports
+From markup [[file:~/Dropbox/agent-markup/2026-12-20-025544.org][2026-12-20 02:55]] (4 pins; pin 4 merged into the long-press item under Home).
+*** TODO Rename "Reports" to "Notes"
+- Pin 2: "this no longer seems like reports but notes".
+- Default: the view and its dock button are called Notes; the sub line reads "27 notes · changed".
+*** TODO Hide the org-roam timestamp in file names
+- Pin 1: "timestamp takes up too much noise we can move the timestamp elsewhere".
+- Now: =notes/20261219135644-how_i_want_to_work.org=, the 14-digit org-roam id eats half the row.
+- Default: strip a leading =YYYYMMDDhhmmss-= from shown file names (=notes/how_i_want_to_work.org=); the date is already in the day headers, and the full name stays in About and Copy path.
+*** TODO Tell agent artifacts from my notes
+- Pin 3: "we need a way of indicating if it is LLM generated artifacts or notes we have been reading. we should have an artifacts section somewhere too".
+- How to tell: a file is an artifact when it carries the =:llm:= filetag or a =#+provenance:= line, or lives under =llm-plans/= or the retros; everything else is a note.
+- Options:
+  1. Two tabs at the top of this view, Notes · Artifacts, plus a small marker on artifact rows when both show (in search). (default)
+  2. Artifacts get their own dock button, beside Notes and Read.
+  3. One list with a marker glyph on artifact rows and a filter chip.
+- Ask: is that rule right (=:llm:= tag, provenance, =llm-plans/=)? Default: yes, and agents that write a report tag it =:llm:=.
 *** TODO BUG: Lopsided space around the project / file separator
 - Markup [[file:~/Dropbox/agent-markup/2026-12-20-025407.org][2026-12-20 02:54]], pin 1: "weird spaces".
 - Now: rows read "notes/ board.org": =web/app.js= writes =<span class="rep-proj">notes</span> / board.org= into a flex row (=.rep .m { display:flex }=), and flex layout drops the space before the slash but keeps the one after.
